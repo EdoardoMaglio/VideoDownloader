@@ -8,10 +8,23 @@ pub const DEFAULT_HEIGHT: f64 = 420.0;
 // altezza della barra del browser (parte della UI principale, sempre sopra)
 pub const TOPBAR: f64 = 48.0;
 
-#[derive(Default, Clone, Copy)]
+#[derive(Clone)]
 pub struct BrowserLayout {
     pub open: bool,
     pub height: f64,
+    pub last_url: String,
+    pub last_recreate: Option<std::time::Instant>,
+}
+
+impl Default for BrowserLayout {
+    fn default() -> Self {
+        Self {
+            open: false,
+            height: DEFAULT_HEIGHT,
+            last_url: String::new(),
+            last_recreate: None,
+        }
+    }
 }
 
 pub struct BrowserState(pub std::sync::Mutex<BrowserLayout>);
@@ -49,31 +62,67 @@ fn layout_on_main(app: &AppHandle) {
     let logical = physical.to_logical(scale);
 
     let st = app.state::<BrowserState>();
-    let bl = *st.0.lock().unwrap();
+    let bl = st.0.lock().unwrap().clone();
     let h = if bl.open { bl.height } else { 0.0 };
 
     if let Some(wv) = app.get_webview(BROWSER_LABEL) {
         if h > 0.0 {
             // sotto la barra del browser: da TOPBAR fino al fondo finestra
+            let pos = tauri::LogicalPosition::<f64>::new(0.0, TOPBAR);
+            let size = tauri::LogicalSize::<f64>::new(
+                logical.width,
+                (logical.height - TOPBAR).max(80.0),
+            );
+            // sizetarget in pixel fisici, per confrontarla con i bounds
+            // reali riportati dalla webview
+            let exp_w = (size.width * scale).round() as i32;
+            let exp_h = (size.height * scale).round() as i32;
+            let mut wrong_size = false;
+            if let Ok(b) = wv.bounds() {
+                let (bw, bh) = match b.size {
+                    tauri::Size::Physical(s) => (s.width as i32, s.height as i32),
+                    tauri::Size::Logical(s) => {
+                        ((s.width * scale).round() as i32, (s.height * scale).round() as i32)
+                    }
+                };
+                wrong_size = (bw - exp_w).abs() > 24 || (bh - exp_h).abs() > 24;
+            }
+            if wrong_size {
+                // set_bounds non ha effetto in questo contesto: ricreare la
+                // webview alla dimensione giusta (limite anti-loop: max
+                // una ricreazione ogni 2 secondi)
+                let now = std::time::Instant::now();
+                let late = bl
+                    .last_recreate
+                    .map(|t| now.duration_since(t).as_secs_f64() > 2.0)
+                    .unwrap_or(true);
+                if late {
+                    st.0.lock().unwrap().last_recreate = Some(now);
+                    let url = wv
+                        .url()
+                        .map(|u| u.to_string())
+                        .ok()
+                        .filter(|u| !u.is_empty())
+                        .unwrap_or_else(|| bl.last_url.clone());
+                    let _ = wv.close();
+                    let h2 = app.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(250));
+                        let _ = ensure_webview(&h2, &url);
+                    });
+                    return;
+                }
+            }
             let rect = tauri::Rect {
-                position: tauri::LogicalPosition::new(0.0, TOPBAR).into(),
-                size: tauri::LogicalSize::<f64>::new(
-                    logical.width,
-                    (logical.height - TOPBAR).max(80.0),
-                )
-                .into(),
+                position: pos.into(),
+                size: size.into(),
             };
             let _ = wv.set_bounds(rect);
             let _ = wv.show();
         } else {
-            // chiuso: nascosta davvero, piu' spostata fuori vista come
-            // ridondanza (hide basterebbe, ma meglio due meccanismi)
-            let _ = wv.hide();
-            let off = tauri::Rect {
-                position: tauri::LogicalPosition::new(0.0, logical.height + 120.0).into(),
-                size: tauri::LogicalSize::<f64>::new(10.0, 10.0).into(),
-            };
-            let _ = wv.set_bounds(off);
+            // chiuso: la webview viene DISTRUTTA, cosi' non puo' restare
+            // a vista in nessun caso
+            let _ = wv.close();
         }
     }
     let _ = win.emit(
@@ -91,6 +140,7 @@ pub fn ensure_webview(app: &AppHandle, start_url: &str) -> Result<(), String> {
             let st = app.state::<BrowserState>();
             let mut o = st.0.lock().unwrap();
             o.open = true;
+            o.last_url = start_url.to_string();
         }
         layout(app);
         return Ok(());
@@ -100,6 +150,7 @@ pub fn ensure_webview(app: &AppHandle, start_url: &str) -> Result<(), String> {
         let mut o = st.0.lock().unwrap();
         o.open = true;
         o.height = DEFAULT_HEIGHT;
+        o.last_url = start_url.to_string();
     }
     let url: tauri::Url = start_url
         .parse()

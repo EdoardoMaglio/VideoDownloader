@@ -1,0 +1,22 @@
+# VideoDownloader — eseguibili pronti all'uso
+
+- `VideoDownloader-v0.2.0.exe` — app Windows (Tauri 2), frontend incorporato: nessuna installazione, basta avviare il doppio clic.
+
+## Requisiti
+
+- **Windows 10/11** (WebView2 è già incluso in Windows 11 e nella maggior parte dei Windows 10 aggiornati).
+- **yt-dlp** per i download: se non è nel PATH, l'app usa automaticamente `python -m yt_dlp` — quindi serve **Python** con `yt-dlp` installato:
+
+  ```
+  py -m pip install -U yt-dlp
+  ```
+
+- (Facoltativo) **ffmpeg** nel PATH per unire audio/video alle massime qualità.
+- (Facoltativo) `gallery-dl` per gallerie/pinterest/instagram/reddit (`py -m pip install -U gallery-dl`).
+
+In alternativa puoi impostare un motore custom dalle Impostazioni → Avanzati (es. percorso di yt-dlp.exe).
+
+## URL/versioni
+
+- Sorgenti: https://github.com/EdoardoMaglio/VideoDownloader
+- Per compilare dai sorgenti: `cd app/src-tauri && cargo build --release` → `target/release/videodownloader.exe`.

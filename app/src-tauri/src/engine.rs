@@ -1,0 +1,814 @@
+// Motore di download: coda dei task, processi yt-dlp / gallery-dl,
+// progresso analizzato riga per riga, pausa / ripresa / annullamento.
+use serde::Serialize;
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::settings::{Settings, SettingsHolder};
+
+pub const EVT_TASKS: &str = "dl://tasks";
+
+#[derive(Serialize, Clone)]
+pub struct Task {
+    pub id: u64,
+    pub url: String,
+    pub mode: String,
+    pub status: String, // attesa | attivo | pausa | fatto | errore | annullato
+    pub progress: f32,
+    pub speed: String,
+    pub eta: String,
+    pub title: String,
+    pub file: String,
+    pub message: String,
+    pub subscription: bool,
+}
+
+pub struct EngineState {
+    pub tasks: Mutex<Vec<Task>>,
+    pub children: Mutex<HashMap<u64, Child>>,
+    pub active: AtomicUsize,
+    pub next_id: AtomicU64,
+    pub awake: AtomicBool,
+    pub busy: AtomicBool,
+    pub data_dir: Mutex<PathBuf>,
+}
+
+impl EngineState {
+    pub fn new() -> Self {
+        Self {
+            tasks: Mutex::new(Vec::new()),
+            children: Mutex::new(HashMap::new()),
+            active: AtomicUsize::new(0),
+            next_id: AtomicU64::new(1),
+            awake: AtomicBool::new(false),
+            busy: AtomicBool::new(false),
+            data_dir: Mutex::new(PathBuf::from(".")),
+        }
+    }
+
+    pub fn snap(&self) -> (Vec<Task>, usize, bool) {
+        let tasks = self.tasks.lock().unwrap().clone();
+        let active = tasks.iter().filter(|t| t.status == "attivo").count();
+        let busy = tasks.iter().any(|t| t.status == "attivo" || t.status == "attesa");
+        (tasks, active, busy)
+    }
+
+    fn push_state(&self, app: &AppHandle) {
+        let (tasks, active, busy) = self.snap();
+        self.busy.store(busy, Ordering::SeqCst);
+        let _ = app.emit(EVT_TASKS, json_tasks(&tasks, active));
+    }
+}
+
+fn json_tasks(tasks: &[Task], active: usize) -> serde_json::Value {
+    serde_json::json!({ "tasks": tasks, "active": active })
+}
+
+fn is_pinterest(url: &str) -> bool {
+    let u = url.to_lowercase();
+    let mut u = u.as_str();
+    for p in ["https://", "http://", "www."] {
+        if u.starts_with(p) {
+            u = &u[p.len()..];
+        }
+    }
+    u.starts_with("pinterest.") || u.starts_with("pin.it/")
+}
+
+fn detect_ytdlp() -> Vec<String> {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let cand = dir.join("yt-dlp.exe");
+            if cand.is_file() {
+                return vec![cand.to_string_lossy().to_string()];
+            }
+        }
+    }
+    if Command::new("yt-dlp")
+        .arg("--version")
+        .creation_flags(0x08000000)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+    {
+        return vec!["yt-dlp".into()];
+    }
+    vec!["python".into(), "-m".into(), "yt_dlp".into()]
+}
+
+fn detect_gallerydl() -> Vec<String> {
+    if Command::new("gallery-dl")
+        .arg("--version")
+        .creation_flags(0x08000000)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+    {
+        return vec!["gallery-dl".into()];
+    }
+    vec!["python".into(), "-m".into(), "gallery_dl".into()]
+}
+
+fn find_engine(settings: &Settings) -> Vec<String> {
+    static CACHE: Mutex<Option<Vec<String>>> = Mutex::new(None);
+    if !settings.custom_engine.trim().is_empty() {
+        return vec![settings.custom_engine.trim().to_string()];
+    }
+    let mut guard = CACHE.lock().unwrap();
+    if let Some(v) = guard.as_ref() {
+        return v.clone();
+    }
+    let resolved = detect_ytdlp();
+    *guard = Some(resolved.clone());
+    resolved
+}
+
+fn find_gallery_dl() -> Vec<String> {
+    static CACHE: Mutex<Option<Vec<String>>> = Mutex::new(None);
+    let mut guard = CACHE.lock().unwrap();
+    if let Some(v) = guard.as_ref() {
+        return v.clone();
+    }
+    let resolved = detect_gallerydl();
+    *guard = Some(resolved.clone());
+    resolved
+}
+
+trait SpawnFlags {
+    fn creation_flags(&mut self, flags: u32) -> &mut Self;
+}
+
+#[cfg(windows)]
+impl SpawnFlags for Command {
+    fn creation_flags(&mut self, flags: u32) -> &mut Self {
+        std::os::windows::process::CommandExt::creation_flags(self, flags)
+    }
+}
+
+#[cfg(not(windows))]
+impl SpawnFlags for Command {
+    fn creation_flags(&mut self, _flags: u32) -> &mut Self {
+        self
+    }
+}
+
+fn build_format(s: &Settings) -> String {
+    match s.download_mode.as_str() {
+        "audio" => "bestaudio/best".to_string(),
+        "audio_track" => "ba*".to_string(),
+        "subs" => "best".to_string(),
+        _ => {
+            let h = &s.quality;
+            let mut base = if h == "best" || h.is_empty() {
+                "bv*+ba/b".to_string()
+            } else {
+                format!("bv*[height<={}]+ba/b[height<={}]", h, h)
+            };
+            if !s.codec.is_empty() {
+                let v = match s.codec.as_str() {
+                    "h264" => "avc1",
+                    "vp9" => "vp9",
+                    "av1" => "av01",
+                    _ => "",
+                };
+                if !v.is_empty() {
+                    base = base.replace("bv*", &format!("bv*[vcodec^={}]", v));
+                }
+            }
+            if !s.framerate.is_empty() {
+                base = base.replace("bv*", &format!("bv*[fps<={}]", s.framerate));
+            }
+            base
+        }
+    }
+}
+
+fn build_outtmpl(s: &Settings) -> String {
+    let use_playlist_dir = s.playlist_subdirs;
+    let name = if s.number_files {
+        "%(playlist_index)s - %(title)s.%(ext)s".to_string()
+    } else {
+        "%(title)s.%(ext)s".to_string()
+    };
+    if use_playlist_dir {
+        format!("%(playlist_title|Uploads)s/{}", name)
+    } else {
+        name
+    }
+}
+
+fn archive_path(data: &Path, url: &str, subscription: bool) -> PathBuf {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let dir = if subscription {
+        data.join("subscriptions")
+    } else {
+        data.join("archive")
+    };
+    let _ = std::fs::create_dir_all(&dir);
+    let mut h = DefaultHasher::new();
+    url.to_lowercase().hash(&mut h);
+    dir.join(format!("{:016x}.txt", h.finish()))
+}
+
+pub fn build_args(s: &Settings, url: &str, data: &Path, subscription: bool) -> Vec<String> {
+    let outdir = out_dir(s);
+    if is_pinterest(&url.to_lowercase()) {
+        let mut cmd = find_gallery_dl();
+        cmd.push("--directory".into());
+        cmd.push(outdir);
+        cmd.push(url.to_string());
+        return cmd;
+    }
+    let mut a = vec![
+        "--newline".to_string(),
+        "--no-colors".to_string(),
+        "--no-warnings".to_string(),
+        "--ignore-config".to_string(),
+        "--output".to_string(),
+        build_outtmpl(s),
+        "--paths".to_string(),
+        outdir,
+    ];
+    let mode = if subscription { "video" } else { s.download_mode.as_str() };
+    match mode {
+        "audio" => {
+            a.push("-x".into());
+            a.push("--audio-format".into());
+            a.push("mp3".into());
+            a.push("--audio-quality".into());
+            a.push("0".into());
+            if s.search_audio_tags {
+                a.push("--embed-metadata".into());
+                a.push("--embed-thumbnail".into());
+            }
+        }
+        "subs" => {
+            a.push("--skip-download".into());
+            a.push("--write-subs".into());
+            a.push("--sub-langs".into());
+            a.push("all".into());
+        }
+        "audio_track" => {
+            a.push("-f".into());
+            a.push("ba*".into());
+            a.push("--audio-multistreams".into());
+        }
+        _ => {
+            // contenitore scelto dall'utente
+            let c = s.container.as_str();
+            let mut fmt = build_format(s);
+            // mov e avi reggono solo h264+aac, webm solo vp9/vp8+opus:
+            // forzo i codec compatibili, altrimenti la conversione fallisce
+            match c {
+                "mov" | "avi" => {
+                    fmt = fmt.replace("bv*", "bv*[vcodec^=avc1]");
+                    fmt = fmt.replace("+ba/", "+ba[acodec^=mp4a]/");
+                    fmt.push_str("/b");
+                }
+                "webm" => {
+                    fmt = fmt.replace("bv*", "bv*[vcodec^=vp9]");
+                    fmt = fmt.replace("+ba/", "+ba[acodec^=opus]/");
+                }
+                _ => {}
+            }
+            a.push("-f".into());
+            a.push(fmt);
+            a.push("--merge-output-format".into());
+            match c {
+                "mkv" | "webm" | "mov" | "avi" => a.push(c.to_string()),
+                _ => a.push("mp4".into()),
+            }
+            if s.embed_subs {
+                a.push("--embed-subs".into());
+                a.push("--embed-metadata".into());
+            }
+        }
+    }
+    if s.skip_duplicates || subscription {
+        a.push("--download-archive".into());
+        a.push(
+            archive_path(data, url, subscription)
+                .to_string_lossy()
+                .to_string(),
+        );
+    }
+    if !s.cookies_file.is_empty() && Path::new(&s.cookies_file).is_file() {
+        a.push("--cookies".into());
+        a.push(s.cookies_file.clone());
+    }
+    a.push(url.to_string());
+    a
+}
+
+fn out_dir(s: &Settings) -> String {
+    let named = match s.save_dir.as_str() {
+        "Downloads" => Some(("USERPROFILE", "Downloads")),
+        "Documents" => Some(("USERPROFILE", "Documents")),
+        "Videos" => Some(("USERPROFILE", "Videos")),
+        "" => Some(("USERPROFILE", "Videos")),
+        _ => None,
+    };
+    if let Some((env, sub)) = named {
+        if let Some(home) = std::env::var_os(env) {
+            let d = Path::new(&home).join(sub);
+            let _ = std::fs::create_dir_all(&d);
+            return d.to_string_lossy().to_string();
+        }
+        return ".".to_string();
+    }
+    if !s.save_dir.is_empty() {
+        let d = s.save_dir.clone();
+        let _ = std::fs::create_dir_all(&d);
+        return d;
+    }
+    if let Some(home) = std::env::var_os("USERPROFILE") {
+        let d = Path::new(&home).join("Videos");
+        let _ = std::fs::create_dir_all(&d);
+        return d.to_string_lossy().to_string();
+    }
+    ".".to_string()
+}
+
+pub fn keep_awake(on: bool) {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Power::{
+            SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED,
+        };
+        unsafe {
+            if on {
+                SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED);
+            } else {
+                SetThreadExecutionState(ES_CONTINUOUS);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = on;
+}
+
+fn parse_progress(line: &str, t: &mut Task) {
+    if let Some(pos) = line.find('%') {
+        let before = &line[..pos];
+        let start = before.rfind(' ').map(|i| i + 1).unwrap_or(0);
+        if let Ok(v) = before[start..].trim().parse::<f32>() {
+            t.progress = v.clamp(0.0, 100.0);
+        }
+    }
+    if let Some(i) = line.find("at ") {
+        let rest = &line[i + 3..];
+        let end = rest.find("ETA").unwrap_or(rest.len());
+        let spd = rest[..end].trim().to_string();
+        if !spd.is_empty() {
+            t.speed = spd;
+        }
+    }
+    if let Some(j) = line.find("ETA ") {
+        t.eta = line[j + 4..].trim().to_string();
+    }
+}
+
+fn set_status(state: &EngineState, id: u64, status: &str) -> bool {
+    let mut tasks = state.tasks.lock().unwrap();
+    match tasks.iter_mut().find(|t| t.id == id) {
+        Some(t) => {
+            t.status = status.into();
+            true
+        }
+        None => false,
+    }
+}
+
+fn finalize(app: &AppHandle, id: u64, code: i32) {
+    let state: tauri::State<EngineState> = app.state();
+    let mut status = String::from("errore");
+    {
+        let mut tasks = state.tasks.lock().unwrap();
+        if let Some(t) = tasks.iter_mut().find(|t| t.id == id) {
+            // non sovrascrivere pausa / annullato impostati dall'utente
+            if t.status != "pausa" && t.status != "annullato" {
+                match code {
+                    0 | 101 => {
+                        t.status = "fatto".into();
+                        t.progress = 100.0;
+                        t.speed.clear();
+                        t.eta.clear();
+                    }
+                    _ => {
+                        t.status = "errore".into();
+                    }
+                }
+            }
+            status = t.status.clone();
+        }
+    }
+    if status == "fatto" {
+        let settings = {
+            let holder: tauri::State<SettingsHolder> = app.state();
+            let s = holder.0.lock().unwrap().clone();
+            s
+        };
+        let file = {
+            let tasks = state.tasks.lock().unwrap();
+            tasks
+                .iter()
+                .find(|t| t.id == id)
+                .map(|t| t.file.clone())
+                .unwrap_or_default()
+        };
+        generate_m3u(&file, &settings);
+        if settings.notify_on_complete {
+            let title = {
+                let tasks = state.tasks.lock().unwrap();
+                tasks
+                    .iter()
+                    .find(|t| t.id == id)
+                    .map(|t| t.title.clone())
+                    .unwrap_or_default()
+            };
+            use tauri_plugin_notification::NotificationExt;
+            let _ = app
+                .notification()
+                .builder()
+                .title("Download completato")
+                .body(title)
+                .show();
+        }
+    }
+    state.push_state(app);
+}
+
+fn run_task(app: AppHandle, id: u64, url: String, subscription: bool) {
+    let state: tauri::State<EngineState> = app.state();
+    // attende uno slot libero in base ai download simultanei
+    loop {
+        let max_c = {
+            let holder: tauri::State<SettingsHolder> = app.state();
+            let m = holder.0.lock().unwrap().max_concurrent as usize;
+            m
+        };
+        if state.active.load(Ordering::SeqCst) < max_c.max(1) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(300));
+        let still_queued = state
+            .tasks
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|t| t.id == id && (t.status == "attesa" || t.status == "attivo"));
+        if !still_queued {
+            return;
+        }
+    }
+    set_status_run(&app, id);
+    state.active.fetch_add(1, Ordering::SeqCst);
+    {
+        let holder: tauri::State<SettingsHolder> = app.state();
+        let prevent = holder.0.lock().unwrap().prevent_sleep;
+        if !state.awake.swap(true, Ordering::SeqCst) && prevent {
+            keep_awake(true);
+        }
+    }
+    state.push_state(&app);
+
+    let settings = {
+        let holder: tauri::State<SettingsHolder> = app.state();
+        let s = holder.0.lock().unwrap().clone();
+        s
+    };
+    let data = state.data_dir.lock().unwrap().clone();
+    let engine = if is_pinterest(&url.to_lowercase()) {
+        find_gallery_dl()
+    } else {
+        find_engine(&settings)
+    };
+    let args = build_args(&settings, &url, &data, subscription);
+
+    let mut spawned: Option<(Child, Option<BufReader<ChildStdout>>)> = None;
+    if let Some(engine_exe) = engine.first() {
+        let mut cmd = Command::new(engine_exe);
+        cmd.args(&engine[1..])
+            .args(&args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .creation_flags(0x08000000);
+        match cmd.spawn() {
+            Ok(mut ch) => {
+                use std::process::ChildStdout;
+                let stdout: Option<BufReader<ChildStdout>> =
+                    ch.stdout.take().map(BufReader::new);
+                spawned = Some((ch, stdout));
+            }
+            Err(e) => {
+                let mut tasks = state.tasks.lock().unwrap();
+                if let Some(t) = tasks.iter_mut().find(|t| t.id == id) {
+                    t.status = "errore".into();
+                    t.message = format!("Impossibile avviare il motore di download: {}", e);
+                }
+            }
+        }
+    }
+
+    if let Some((ch, stdout)) = spawned {
+        let mut ch = ch;
+        // lo stderr va letto: contiene gli ERROR di yt-dlp; se il pipe si
+        // riempie il processo figlio resta bloccato
+        let stderr = ch.stderr.take().map(std::io::BufReader::new);
+        state.children.lock().unwrap().insert(id, ch);
+
+        {
+            let app_err = app.clone();
+            thread::spawn(move || {
+                let st: tauri::State<EngineState> = app_err.state();
+                let Some(mut err) = stderr else {
+                    return;
+                };
+                loop {
+                    let mut line = String::new();
+                    match err.read_line(&mut line) {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) => {
+                            let line = line.trim_end();
+                            if line.contains("ERROR") || line.contains("[error]") {
+                                let mut tasks = st.tasks.lock().unwrap();
+                                if let Some(t) = tasks.iter_mut().find(|t| t.id == id) {
+                                    if t.status == "attivo" {
+                                        t.message = line.chars().take(300).collect();
+                                        t.status = "errore".into();
+                                    }
+                                }
+                                drop(tasks);
+                                st.push_state(&app_err);
+                                break;
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        if let Some(mut reader) = stdout {
+            loop {
+                let mut line = String::new();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        let line = line.trim_end();
+                        let mut tasks = state.tasks.lock().unwrap();
+                        let Some(t) = tasks.iter_mut().find(|t| t.id == id) else {
+                            break;
+                        };
+                        if line.contains("Destination:") {
+                            let f = line.split("Destination:").nth(1).unwrap_or("").trim();
+                            let clean = f.trim_end_matches(".part");
+                            t.file = clean.to_string();
+                            t.title = Path::new(clean)
+                                .file_name()
+                                .map(|n| n.to_string_lossy().to_string())
+                                .unwrap_or_else(|| clean.to_string());
+                        } else if line.contains("[Merger]") {
+                            t.message = line.chars().take(220).collect();
+                        } else if line.starts_with("ERROR") || line.contains("ERROR:") {
+                            t.message = line.chars().take(300).collect();
+                        } else if line.contains("[download]") {
+                            parse_progress(line, t);
+                            if line.contains("has already been downloaded") {
+                                t.progress = 100.0;
+                            }
+                        }
+                        let snapshot = t.clone();
+                        drop(tasks);
+                        let (tasks_all, active, busy) = state.snap();
+                        let _ = app.emit(EVT_TASKS, json_tasks(&tasks_all, active));
+                        state.busy.store(busy, Ordering::SeqCst);
+                        let _ = snapshot;
+                    }
+                }
+            }
+        }
+
+        let code = {
+            let mut guard = state.children.lock().unwrap();
+            match guard.remove(&id) {
+                Some(mut ch) => ch.wait().ok().and_then(|st| st.code()).unwrap_or(-1),
+                None => -1,
+            }
+        };
+        let _ = id;
+        finalize(&app, id, code);
+    } else {
+        finalize(&app, id, -1);
+    }
+
+    let was_last = state.active.fetch_sub(1, Ordering::SeqCst) == 1;
+    if was_last && state.awake.swap(false, Ordering::SeqCst) {
+        keep_awake(false);
+    }
+    state.push_state(&app);
+}
+
+fn set_status_run(app: &AppHandle, id: u64) {
+    let state: tauri::State<EngineState> = app.state();
+    let mut tasks = state.tasks.lock().unwrap();
+    if let Some(t) = tasks.iter_mut().find(|t| t.id == id) {
+        t.status = "attivo".into();
+        t.progress = 0.0;
+        t.speed.clear();
+        t.eta.clear();
+        t.message.clear();
+    }
+}
+
+use std::process::ChildStdout;
+
+fn generate_m3u(file: &str, settings: &Settings) {
+    if !settings.make_m3u || file.is_empty() {
+        return;
+    }
+    let f = Path::new(file);
+    let dir = match f.parent() {
+        Some(d) if d.is_dir() => d.to_path_buf(),
+        _ => return,
+    };
+    let mut entries: Vec<String> = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let p = e.path();
+            let ext = p
+                .extension()
+                .map(|x| x.to_string_lossy().to_lowercase())
+                .unwrap_or_default();
+            if ["mp4", "mkv", "webm", "mp3", "m4a", "opus"].contains(&ext.as_str()) {
+                entries.push(p.to_string_lossy().to_string());
+            }
+        }
+    }
+    if entries.is_empty() {
+        return;
+    }
+    entries.sort();
+    let mut out = String::from("#EXTM3U\n");
+    for e in &entries {
+        let name = Path::new(e)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        out.push_str(&name);
+        out.push('\n');
+    }
+    let _ = std::fs::write(dir.join("playlist.m3u"), out);
+}
+
+pub fn enqueue(app: &AppHandle, urls: Vec<String>, subscription: bool) {
+    let state: tauri::State<EngineState> = app.state();
+    let mode = {
+        let holder: tauri::State<SettingsHolder> = app.state();
+        let m = holder.0.lock().unwrap().download_mode.clone();
+        m
+    };
+    let mut to_start: Vec<(u64, String)> = Vec::new();
+    {
+        let mut tasks = state.tasks.lock().unwrap();
+        for u in urls {
+            let u = u.trim().to_string();
+            if u.is_empty() {
+                continue;
+            }
+            let dup = tasks.iter().any(|t| {
+                t.url == u
+                    && matches!(t.status.as_str(), "attivo" | "attesa" | "pausa")
+            });
+            if dup {
+                continue;
+            }
+            let id = state.next_id.fetch_add(1, Ordering::SeqCst);
+            tasks.push(Task {
+                id,
+                url: u.clone(),
+                mode: mode.clone(),
+                status: "attesa".into(),
+                progress: 0.0,
+                speed: String::new(),
+                eta: String::new(),
+                title: u.chars().take(80).collect(),
+                file: String::new(),
+                message: String::new(),
+                subscription,
+            });
+            to_start.push((id, u));
+        }
+    }
+    for (id, u) in to_start {
+        let app2 = app.clone();
+        thread::spawn(move || run_task(app2, id, u, subscription));
+    }
+    state.push_state(app);
+}
+
+pub fn control(app: &AppHandle, id: u64, action: &str) -> bool {
+    let state: tauri::State<EngineState> = app.state();
+    let result = match action {
+        "annulla" | "pausa" => {
+            let mut children = state.children.lock().unwrap();
+            if let Some(ch) = children.get_mut(&id) {
+                let _ = ch.kill();
+            }
+            drop(children);
+            let mut tasks = state.tasks.lock().unwrap();
+            if let Some(t) = tasks.iter_mut().find(|t| t.id == id) {
+                if t.status == "attivo" {
+                    t.status = if action == "annulla" { "annullato" } else { "pausa" }.into();
+                    t.speed.clear();
+                    t.eta.clear();
+                } else if action == "annulla" {
+                    t.status = "annullato".into();
+                }
+            }
+            true
+        }
+        "riprendi" => {
+            let found = {
+                let tasks = state.tasks.lock().unwrap();
+                tasks
+                    .iter()
+                    .find(|t| t.id == id && t.status == "pausa")
+                    .map(|t| (t.url.clone(), t.subscription))
+            };
+            let Some((url, sub)) = found else {
+                return false;
+            };
+            let state_inner = app.state::<EngineState>();
+            set_status(&state_inner, id, "attesa");
+            let app2 = app.clone();
+            thread::spawn(move || run_task(app2, id, url, sub));
+            true
+        }
+        "rimuovi" => {
+            let mut children = state.children.lock().unwrap();
+            if let Some(ch) = children.get_mut(&id) {
+                let _ = ch.kill();
+            }
+            drop(children);
+            state.tasks.lock().unwrap().retain(|t| t.id != id);
+            true
+        }
+        "ripulisci" => {
+            state
+                .tasks
+                .lock()
+                .unwrap()
+                .retain(|t| matches!(t.status.as_str(), "attivo" | "attesa"));
+            true
+        }
+        _ => false,
+    };
+    state.push_state(app);
+    result
+}
+
+pub fn kill_all(app: &AppHandle) {
+    let state: tauri::State<EngineState> = app.state();
+    let mut children = state.children.lock().unwrap();
+    for (_, ch) in children.iter_mut() {
+        let _ = ch.kill();
+    }
+    children.clear();
+}
+
+pub fn start_poller(app: AppHandle) {
+    thread::spawn(move || loop {
+        let (subs, minutes) = {
+            let holder: tauri::State<SettingsHolder> = app.state();
+            let s = holder.0.lock().unwrap();
+            (s.subscriptions.clone(), s.poll_minutes)
+        };
+        if !subs.is_empty() {
+            let state: tauri::State<EngineState> = app.state();
+            let existing: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(
+                state
+                    .tasks
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .map(|t| t.url.clone())
+                    .collect(),
+            ));
+            let existing = existing.lock().unwrap().clone();
+            let new_urls: Vec<String> =
+                subs.into_iter().filter(|u| !existing.contains(u)).collect();
+            if !new_urls.is_empty() {
+                enqueue(&app, new_urls, true);
+            }
+        }
+        thread::sleep(Duration::from_secs(minutes.max(5) * 60));
+    });
+}

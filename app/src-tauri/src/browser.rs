@@ -1,0 +1,204 @@
+// Browser integrato: seconda webview agganciata alla finestra principale,
+// con script iniettato che aggiunge il pulsante "Scarica questo contenuto".
+// La pagina remota manda l'url all'app con lo schema personalizzato vdl://.
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl};
+
+pub const BROWSER_LABEL: &str = "browser";
+pub const DEFAULT_HEIGHT: f64 = 420.0;
+
+#[derive(Default, Clone, Copy)]
+pub struct BrowserLayout {
+    pub open: bool,
+    pub height: f64,
+}
+
+pub struct BrowserState(pub std::sync::Mutex<BrowserLayout>);
+
+fn services() -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
+    // (nome, colore, home, url di ricerca con {q})
+    vec![
+        ("YouTube", "#ff0000", "https://www.youtube.com/", "https://www.youtube.com/results?search_query={q}"),
+        ("SoundCloud", "#ff5500", "https://soundcloud.com/", "https://soundcloud.com/search?q={q}"),
+        ("Facebook", "#1877f2", "https://www.facebook.com/", "https://www.facebook.com/search/top?q={q}"),
+        ("Vimeo", "#22d6d6", "https://vimeo.com/", "https://vimeo.com/search?q={q}"),
+        ("Twitch", "#9146ff", "https://www.twitch.tv/", "https://www.twitch.tv/search?term={q}"),
+        ("Dailymotion", "#0066dc", "https://www.dailymotion.com/", "https://www.dailymotion.com/search/{q}"),
+        ("Bilibili", "#00a1d6", "https://www.bilibili.com/", "https://search.bilibili.com/all?keyword={q}"),
+        ("TikTok", "#111111", "https://www.tiktok.com/", "https://www.tiktok.com/search?q={q}"),
+        ("Pinterest", "#e60023", "https://it.pinterest.com/", "https://it.pinterest.com/search/pins/?q={q}"),
+        ("Instagram", "#e4405f", "https://www.instagram.com/", "https://www.instagram.com/"),
+        ("Reddit", "#ff4500", "https://www.reddit.com/", "https://www.reddit.com/search/?q={q}"),
+        ("X/Twitter", "#1d9bf0", "https://x.com/", "https://x.com/search?q={q}"),
+    ]
+}
+
+pub fn layout(app: &AppHandle) {
+    let Some(win) = app.get_webview_window("main") else { return };
+    let scale = win.scale_factor().unwrap_or(1.0);
+    let Ok(physical) = win.inner_size() else { return };
+    let logical = physical.to_logical(scale);
+
+    let st = app.state::<BrowserState>();
+    let bl = *st.0.lock().unwrap();
+    let h = if bl.open { bl.height } else { 0.0 };
+
+    if let Some(wv) = app.get_webview(BROWSER_LABEL) {
+        if h > 0.0 {
+            let rect = tauri::Rect {
+                position: tauri::LogicalPosition::new(0.0, logical.height - h).into(),
+                size: tauri::LogicalSize::new(logical.width, h).into(),
+            };
+            let _ = wv.set_bounds(rect);
+        }
+    }
+    let _ = win.emit(
+        "ui://layout",
+        serde_json::json!({ "browserOpen": bl.open, "browserHeight": h }),
+    );
+}
+
+pub fn ensure_webview(app: &AppHandle, start_url: &str) -> Result<(), String> {
+    let Some(win) = app.get_window("main") else {
+        return Err("finestra principale non trovata".into());
+    };
+    if app.get_webview(BROWSER_LABEL).is_some() {
+        {
+            let st = app.state::<BrowserState>();
+            let mut o = st.0.lock().unwrap();
+            o.open = true;
+        }
+        layout(app);
+        return Ok(());
+    }
+    {
+        let st = app.state::<BrowserState>();
+        let mut o = st.0.lock().unwrap();
+        o.open = true;
+        o.height = DEFAULT_HEIGHT;
+    }
+    let url: tauri::Url = start_url
+        .parse()
+        .map_err(|e| format!("url non valido: {}", e))?;
+    let builder = tauri::webview::WebviewBuilder::new(BROWSER_LABEL, WebviewUrl::External(url))
+        .initialization_script(INIT_SCRIPT);
+
+    let scale = win.scale_factor().unwrap_or(1.0);
+    let physical = win.inner_size().map_err(|e| e.to_string())?;
+    let logical = physical.to_logical(scale);
+    let rect = tauri::Rect {
+        position: tauri::LogicalPosition::new(0.0, logical.height - DEFAULT_HEIGHT).into(),
+        size: tauri::LogicalSize::new(logical.width, DEFAULT_HEIGHT).into(),
+    };
+    win.add_child(builder, rect.position, rect.size)
+        .map_err(|e| e.to_string())?;
+    layout(app);
+    Ok(())
+}
+
+pub fn toggle(app: &AppHandle, open: bool) {
+    {
+        let st = app.state::<BrowserState>();
+        let mut o = st.0.lock().unwrap();
+        o.open = open;
+    }
+    layout(app);
+}
+
+pub fn navigate(app: &AppHandle, url: &str) -> Result<(), String> {
+    ensure_webview(app, url)?;
+    let wv = app.get_webview(BROWSER_LABEL).ok_or("webview assente")?;
+    wv.eval(&format!("window.location.href = {}", json_str(url)))
+        .map_err(|e| e.to_string())
+}
+
+pub fn eval_js(app: &AppHandle, js: &str) -> Result<(), String> {
+    let wv = app
+        .get_webview(BROWSER_LABEL)
+        .ok_or("il browser non è aperto")?;
+    wv.eval(js).map_err(|e| e.to_string())
+}
+
+fn json_str(s: &str) -> String {
+    serde_json::to_string(s).unwrap_or_else(|_| "''".into())
+}
+
+pub fn search_url(engine: &str, q: &str) -> Option<String> {
+    let svc = services()
+        .into_iter()
+        .find(|(name, ..)| name.eq_ignore_ascii_case(engine))?;
+    Some(svc.3.replace("{q}", &uri_encode(q)))
+}
+
+pub fn list_services() -> serde_json::Value {
+    serde_json::json!(services()
+        .into_iter()
+        .map(|(n, c, home, search)| serde_json::json!({
+            "name": n, "color": c, "home": home, "search": search
+        }))
+        .collect::<Vec<_>>())
+}
+
+pub fn url_encode(s: &str) -> String {
+    uri_encode(s)
+}
+
+fn uri_encode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.as_bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(*b as char)
+            }
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
+}
+
+pub fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out: Vec<u8> = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
+            if let Ok(v) = u8::from_str_radix(hex, 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        if bytes[i] == b'+' {
+            out.push(b' ');
+        } else {
+            out.push(bytes[i]);
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+pub const INIT_SCRIPT: &str = r#"
+(function () {
+  if (window.__vdlInstalled) return;
+  window.__vdlInstalled = true;
+  function send() {
+    var u = window.location.href;
+    var t = document.title || u;
+    window.location.href = 'https://vdl.localhost/add?u=' + encodeURIComponent(u) + '&t=' + encodeURIComponent(t);
+  }
+  function install() {
+    if (document.getElementById('vdl-grab')) return;
+    var b = document.createElement('button');
+    b.id = 'vdl-grab';
+    b.textContent = 'Scarica questo contenuto';
+    b.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:2147483647;' +
+      'background:#5cb85c;color:#fff;border:none;padding:12px 20px;border-radius:24px;' +
+      'font:600 14px system-ui;box-shadow:0 4px 14px rgba(0,0,0,.4);cursor:pointer;';
+    b.addEventListener('click', function () { b.style.opacity = '0.5'; send(); });
+    (document.body || document.documentElement).appendChild(b);
+  }
+  install();
+  new MutationObserver(install).observe(document.documentElement, { childList: true, subtree: true });
+})();
+"#;

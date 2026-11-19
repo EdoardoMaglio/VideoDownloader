@@ -1,0 +1,650 @@
+// VideoDownloader - logica UI (Tauri 2, API globali __TAURI__)
+
+const { invoke } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
+
+const EVT_TASKS = "dl://tasks";
+const $ = (id) => document.getElementById(id);
+
+let settings = null;
+let tasks = [];
+let services = [];
+let currentService = "YouTube";
+let customDir = "";
+let LANG = "it";
+
+// ---------- i18n ----------
+const I18N = {
+  it: {
+    paste: "Incolla il collegamento",
+    autoDl: "Scarica subito",
+    dlLabel: "Scarica",
+    qualityLabel: "Qualità",
+    formatLabel: "Formato",
+    saveLabel: "Salva in",
+    modeVideo: "Video",
+    modeAudio: "Audio",
+    modeSubs: "Sottotitoli",
+    modeTrack: "Tracce audio",
+    qBest: "Il meglio",
+    saveCustom: "Sfoglia...",
+    dlNow: "Scarica ora",
+    importLinks: "Importa link",
+    exportLinks: "Esporta link",
+    clear: "Svuota",
+    linksPh: "Incolla qui uno o piu' link (uno per riga), oppure usa il browser in basso...",
+    addrPh: "Cerca o incolla un url...",
+    search: "Ricerca",
+    homeT: "Home",
+    backT: "Indietro",
+    fwdT: "Avanti",
+    closeT: "Chiudi browser",
+    gearT: "Impostazioni",
+    statusReady: "Pronto.",
+    statusActive: "Download in corso: ",
+    statusActiveSuffix: " attivo/i",
+    remain: "rimane ",
+    pause: "Pausa",
+    cancel: "Annulla",
+    resume: "Riprendi",
+    remove: "Rimuovi",
+    openFolder: "Apri cartella",
+    s_attivo: "attivo",
+    s_attesa: "attesa",
+    s_pausa: "pausa",
+    s_fatto: "fatto",
+    s_errore: "errore",
+    s_annullato: "annullato",
+    tabGenerale: "Generale",
+    tabAvanzati: "Avanzati",
+    tabNotifica: "Notifica",
+    tabAutorizzazione: "Autorizzazione",
+    tabSottoscrizioni: "Sottoscrizioni",
+    langLabel: "Lingua",
+    engineRow: "Motore yt-dlp personalizzato (percorso, vuoto = auto)",
+    withSystem: "Avvia con il sistema",
+    autoPaste: "Scarica automaticamente i link incollati",
+    confirmExitRow: "Conferma l'uscita se ci sono download attivi",
+    concurrent: "Download simultanei: ",
+    hintConc: "Un valore alto accelera ma puo' portare a limitazioni temporanee da parte dei servizi.",
+    preventSleep: "Previeni la sospensione durante i download",
+    subdirs: "Sottocartelle per playlist e canali",
+    numberFiles: "Numera i file nelle playlist",
+    skipDup: "Salta i duplicati gia' scaricati",
+    m3u: "Genera file .m3u per le playlist",
+    embedSubs: "Incorpora sottotitoli nel video se possibili",
+    tags: "Cerca tag audio in base al titolo",
+    notifyRow: "Mostra una notifica quando il download e' finito",
+    hintNotify: "Le notifiche usano quelle di Windows: nessun dato lascia il PC.",
+    hintCookies: "Per i video privati o con restrinzioni di eta' importa un file cookies.txt (Netscape) esportato dal browser con un'estensione tipo \"Get cookies.txt\".",
+    cookiesBtn: "Scegli cookies.txt",
+    cookiesPh: "nessun file selezionato",
+    hintSubs: "Canali o playlist controllati ogni ciclo: i nuovi video vengono scaricati automaticamente (solo contenuti mai scaricati).",
+    subPh: "url di canale o playlist",
+    subAdd: "Aggiungi",
+    pollLabel: "Frequenza di controllo: ",
+    pollSuffix: " min",
+    done: "Fatto",
+    exitTitle: "Download in corso",
+    exitMsg: "Chiudere l'app ora interrompe i download attivi. Continuare?",
+    exitCancel: "Annulla",
+    exitConfirm: "Chiudi comunque",
+    clipboardErr: "Autorizza l'accesso alla clipboard e riprova.",
+    importedPrefix: "Importati ",
+    importedSuffix: " link.",
+    notifTitle: "Download completato",
+    notifBody_ok: "Fatto!",
+    notifBody_err: "Errore: ",
+  },
+  en: {
+    paste: "Paste the link",
+    autoDl: "Download now",
+    dlLabel: "Download",
+    qualityLabel: "Quality",
+    formatLabel: "Format",
+    saveLabel: "Save to",
+    modeVideo: "Video",
+    modeAudio: "Audio",
+    modeSubs: "Subtitles",
+    modeTrack: "Audio tracks",
+    qBest: "Best quality",
+    saveCustom: "Browse...",
+    dlNow: "Download now",
+    importLinks: "Import links",
+    exportLinks: "Export links",
+    clear: "Clear",
+    linksPh: "Paste one or more links here (one per line), or use the browser below...",
+    addrPh: "Search or paste a url...",
+    search: "Search",
+    homeT: "Home",
+    backT: "Back",
+    fwdT: "Forward",
+    closeT: "Close browser",
+    gearT: "Settings",
+    statusReady: "Ready.",
+    statusActive: "Downloading: ",
+    statusActiveSuffix: " active",
+    remain: "left ",
+    pause: "Pause",
+    cancel: "Cancel",
+    resume: "Resume",
+    remove: "Remove",
+    openFolder: "Open folder",
+    s_attivo: "active",
+    s_attesa: "waiting",
+    s_pausa: "paused",
+    s_fatto: "done",
+    s_errore: "error",
+    s_annullato: "cancelled",
+    tabGenerale: "General",
+    tabAvanzati: "Advanced",
+    tabNotifica: "Notifications",
+    tabAutorizzazione: "Authorization",
+    tabSottoscrizioni: "Subscriptions",
+    langLabel: "Language",
+    engineRow: "Custom yt-dlp engine (path, empty = auto)",
+    withSystem: "Start with the system",
+    autoPaste: "Download pasted links automatically",
+    confirmExitRow: "Confirm exit when downloads are active",
+    concurrent: "Simultaneous downloads: ",
+    hintConc: "High values are faster but may cause temporary service limitations.",
+    preventSleep: "Prevent sleep while downloading",
+    subdirs: "Subfolders for playlists and channels",
+    numberFiles: "Number files in playlists",
+    skipDup: "Skip already downloaded duplicates",
+    m3u: "Generate .m3u files for playlists",
+    embedSubs: "Embed subtitles in the video when possible",
+    tags: "Look up audio tags from the title",
+    notifyRow: "Show a notification when the download finishes",
+    hintNotify: "Notifications use the Windows ones: no data leaves your PC.",
+    hintCookies: "For private or age-restricted videos import a cookies.txt (Netscape) file exported from your browser with an extension like \"Get cookies.txt\".",
+    cookiesBtn: "Choose cookies.txt",
+    cookiesPh: "no file selected",
+    hintSubs: "Channels or playlists checked every cycle: new videos are downloaded automatically (only content never downloaded before).",
+    subPh: "channel or playlist url",
+    subAdd: "Add",
+    pollLabel: "Check frequency: ",
+    pollSuffix: " min",
+    done: "Done",
+    exitTitle: "Download in progress",
+    exitMsg: "Closing the app now stops active downloads. Continue?",
+    exitCancel: "Cancel",
+    exitConfirm: "Close anyway",
+    clipboardErr: "Authorize clipboard access and try again.",
+    importedPrefix: "Imported ",
+    importedSuffix: " links.",
+    notifTitle: "Download completed",
+    notifBody_ok: "Done!",
+    notifBody_err: "Error: ",
+  },
+};
+
+function tr(key) {
+  return (I18N[LANG] && I18N[LANG][key]) || I18N.it[key] || key;
+}
+
+function qs(sel) {
+  return document.querySelector(sel);
+}
+
+function setOption(id, value, key) {
+  const sel = $(id);
+  if (!sel) return;
+  const opt = sel.querySelector('option[value="' + value + '"]');
+  if (opt) opt.textContent = t(key);
+}
+
+function rowText(inputId, key) {
+  const el = $(inputId);
+  if (!el) return;
+  const row = el.closest(".row");
+  const span = row && row.querySelector("span");
+  if (span) span.textContent = t(key);
+}
+
+function labelText(inputId, key, suffix) {
+  const el = $(inputId);
+  if (!el) return;
+  const lab = el.closest("label");
+  if (lab && lab.firstChild && lab.firstChild.nodeType === 3) {
+    lab.firstChild.nodeValue = t(key) + (suffix || "");
+  }
+}
+
+function hintText(tabId, key) {
+  const tab = $("tab-" + tabId);
+  if (tab) {
+    tab.querySelectorAll(".hint").forEach(function (h) {
+      h.textContent = t(key);
+    });
+  }
+}
+
+function applyI18n() {
+  const lang = (settings && settings.language) || "it";
+  if (I18N[lang]) LANG = lang;
+  document.documentElement.lang = LANG;
+
+  $("pasteBtn").textContent = tr("paste");
+  $("tbSub").textContent = tr("autoDl");
+  $("tbLbDl").textContent = tr("dlLabel");
+  $("tbLbQ").textContent = tr("qualityLabel");
+  $("tbLbFmt").textContent = tr("formatLabel");
+  $("tbLbSave").textContent = tr("saveLabel");
+  setOption("modeSel", "video", "modeVideo");
+  setOption("modeSel", "audio", "modeAudio");
+  setOption("modeSel", "subs", "modeSubs");
+  setOption("modeSel", "audio_track", "modeTrack");
+  setOption("qualitySel", "best", "qBest");
+  setOption("saveSel", "custom", "saveCustom");
+  $("links").placeholder = tr("linksPh");
+  $("addr").placeholder = tr("addrPh");
+  $("bGo").textContent = tr("search");
+  $("bHome").title = tr("homeT");
+  $("bBack").title = tr("backT");
+  $("bFwd").title = tr("fwdT");
+  $("bClose").title = tr("closeT");
+  $("gearBtn").title = tr("gearT");
+  $("downloadBtn").textContent = tr("dlNow");
+  $("importBtn").textContent = tr("importLinks");
+  $("exportBtn").textContent = tr("exportLinks");
+  $("clearBtn").textContent = tr("clear");
+
+  document.querySelectorAll(".settings-nav button").forEach(function (b) {
+    const k = "tab" + b.dataset.tab.charAt(0).toUpperCase() + b.dataset.tab.slice(1);
+    b.textContent = t(k);
+    const tab = $("tab-" + b.dataset.tab);
+    if (tab) {
+      const h = tab.querySelector("h2");
+      if (h) h.textContent = t(k);
+    }
+  });
+  labelText("setLang", "langLabel");
+  rowText("setEngine", "engineRow");
+  rowText("setAutoStart", "withSystem");
+  rowText("setAutoplay", "autoPaste");
+  rowText("setConfirmExit", "confirmExitRow");
+  labelText("setConc", "concurrent");
+  hintText("avanzati", "hintConc");
+  rowText("setPreventSleep", "preventSleep");
+  rowText("setSubdirs", "subdirs");
+  rowText("setNumber", "numberFiles");
+  rowText("setSkipDup", "skipDup");
+  rowText("setM3u", "m3u");
+  rowText("setEmbedSubs", "embedSubs");
+  rowText("setTags", "tags");
+  rowText("setNotify", "notifyRow");
+  hintText("notifica", "hintNotify");
+  hintText("autorizzazione", "hintCookies");
+  $("cookiesBtn").textContent = tr("cookiesBtn");
+  $("setCookies").placeholder = tr("cookiesPh");
+  hintText("sottoscrizioni", "hintSubs");
+  $("subInput").placeholder = tr("subPh");
+  $("subAdd").textContent = tr("subAdd");
+  labelText("setPoll", "pollLabel");
+  const pollLab = $("setPoll").closest("label");
+  if (pollLab && pollLab.lastChild && pollLab.lastChild.nodeType === 3) {
+    pollLab.lastChild.nodeValue = tr("pollSuffix");
+  }
+  $("settingsClose").textContent = tr("done");
+  $("exitTitle").textContent = tr("exitTitle");
+  $("exitMsg").textContent = tr("exitMsg");
+  $("exitCancel").textContent = tr("exitCancel");
+  $("exitConfirm").textContent = tr("exitConfirm");
+
+  if (!$("statusText").textContent.startsWith(tr("statusActive"))) {
+    $("statusText").textContent = tr("statusReady");
+  }
+}
+
+function openFolder(file) {
+  const i = Math.max(file.lastIndexOf("\\"), file.lastIndexOf("/"));
+  if (i > 0) {
+    const dir = file.slice(0, i);
+    invoke("open_folder", { path: dir });
+  }
+}
+
+// ---------- coda ----------
+function renderTasks() {
+  const list = $("taskList");
+  list.innerHTML = "";
+  const active = tasks.filter((t) => t.status === "attivo").length;
+  const badge = $("badge");
+  badge.hidden = active === 0;
+  badge.textContent = active;
+  $("statusText").textContent = active
+    ? tr("statusActive") + active + tr("statusActiveSuffix")
+    : tr("statusReady");
+
+  for (const t of tasks) {
+    const el = document.createElement("div");
+    el.className = "task";
+    const url = t.url.length > 70 ? t.url.slice(0, 70) + "..." : t.url;
+    const meta = [];
+    if (t.status === "attivo") {
+      if (t.speed) meta.push(t.speed);
+      if (t.eta) meta.push(tr("remain") + t.eta);
+      meta.push(Math.round(t.progress) + "%");
+    }
+    el.innerHTML =
+      '<div class="t-head">' +
+      '<span class="chip ' + t.status + '">' + esc(tr("s_" + t.status) || t.status) + "</span>" +
+      '<span class="t-title">' + esc(t.title) + "</span>" +
+      '<div class="t-actions"></div></div>' +
+      '<div class="t-url" title="' + esc(t.url) + '">' + esc(url) + "</div>" +
+      '<div class="bar ' + (t.status === "fatto" ? "done" : t.status === "errore" ? "err" : "") + '">' +
+      '<div style="width:' + t.progress + '%"></div></div>' +
+      (meta.length ? '<div class="t-meta">' + meta.map(esc).join(" · ") + "</div>" : "") +
+      (t.status === "errore" && t.message
+        ? '<div class="t-msg">' + esc(t.message) + "</div>"
+        : "");
+    const act = el.querySelector(".t-actions");
+    if (t.status === "attivo") {
+      act.appendChild(btn(tr("pause"), () => invoke("task_control", { id: t.id, action: "pausa" })));
+      act.appendChild(btn(tr("cancel"), () => invoke("task_control", { id: t.id, action: "annulla" })));
+    } else if (t.status === "pausa") {
+      act.appendChild(btn(tr("resume"), () => invoke("task_control", { id: t.id, action: "riprendi" })));
+      act.appendChild(btn(tr("remove"), () => invoke("task_control", { id: t.id, action: "rimuovi" })));
+    } else if (t.status === "fatto" && t.file) {
+      act.appendChild(btn(tr("openFolder"), () => openFolder(t.file)));
+      act.appendChild(btn(tr("remove"), () => invoke("task_control", { id: t.id, action: "rimuovi" })));
+    } else {
+      act.appendChild(btn(tr("remove"), () => invoke("task_control", { id: t.id, action: "rimuovi" })));
+    }
+    list.appendChild(el);
+  }
+}
+
+const renderTasksSoon = debounce(renderTasks, 150);
+
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+}
+
+function debounce(fn, ms) {
+  let t = null;
+  return function () {
+    const args = arguments;
+    clearTimeout(t);
+    t = setTimeout(() => fn.apply(null, args), ms);
+  };
+}
+
+function btn(label, fn) {
+  const b = document.createElement("button");
+  b.textContent = label;
+  b.onclick = fn;
+  return b;
+}
+
+// ---------- toolbar ----------
+function startFromLinks() {
+  const urls = $("links").value.split(/\r?\n/).map((u) => u.trim()).filter(Boolean);
+  if (!urls.length) return;
+  invoke("add_urls", { urls: urls });
+  $("links").value = "";
+}
+
+function computeSaveDir() {
+  const v = $("saveSel").value;
+  if (v === "custom" && customDir) return customDir;
+  if (v === "downloads") return "Downloads";
+  if (v === "documents") return "Documents";
+  return ""; // vuoto = cartella Videos di default
+}
+
+function saveUiSettings() {
+  settings.download_mode = $("modeSel").value;
+  settings.quality = $("qualitySel").value;
+  settings.container = $("formatSel").value;
+  settings.autoplay = $("autoplay").checked;
+  settings.save_dir = computeSaveDir();
+  invoke("save_settings", { settings: settings });
+}
+
+$("downloadBtn").onclick = startFromLinks;
+$("clearBtn").onclick = function () { $("links").value = ""; };
+
+$("pasteBtn").onclick = async function () {
+  try {
+    const text = await navigator.clipboard.readText();
+    const urls = text.split(/\r?\n/).map((u) => u.trim()).filter(function (u) {
+      return u && u.indexOf(".") > 0;
+    });
+    if (!urls.length) return;
+    if (settings.autoplay) {
+      await invoke("add_urls", { urls: urls });
+    } else {
+      $("links").value = ($("links").value ? $("links").value.trimEnd() + "\n" : "") + urls.join("\n");
+    }
+  } catch (e) {
+    $("statusText").textContent = tr("clipboardErr");
+  }
+};
+
+$("modeSel").onchange = saveUiSettings;
+$("qualitySel").onchange = saveUiSettings;
+$("formatSel").onchange = saveUiSettings;
+$("autoplay").onchange = saveUiSettings;
+
+$("saveSel").onchange = async function () {
+  const v = $("saveSel").value;
+  if (v === "custom") {
+    const dir = await invoke("pick_folder");
+    if (dir) customDir = dir;
+    $("saveSel").selectedIndex = 0;
+  }
+  saveUiSettings();
+};
+
+// ---------- browser ----------
+$("bGo").onclick = function () {
+  const q = $("addr").value.trim();
+  if (!q) return;
+  invoke("browser_search", { service: $("srvSel").value, query: q });
+};
+$("addr").addEventListener("keydown", function (e) {
+  if (e.key === "Enter") $("bGo").onclick();
+});
+$("bHome").onclick = function () { invoke("browser_home"); };
+$("bBack").onclick = function () { invoke("browser_back"); };
+$("bFwd").onclick = function () { invoke("browser_forward"); };
+$("bClose").onclick = function () { invoke("browser_toggle", { open: false }); };
+
+// ---------- impostazioni ----------
+function fillSettings(s) {
+  $("setLang").value = s.language || "it";
+  $("setEngine").value = s.custom_engine || "";
+  $("setAutoStart").checked = s.start_with_system;
+  $("setAutoplay").checked = s.autoplay;
+  $("setConfirmExit").checked = s.confirm_exit;
+  $("setConc").value = s.max_concurrent;
+  $("concVal").textContent = s.max_concurrent;
+  $("setPreventSleep").checked = s.prevent_sleep;
+  $("setSubdirs").checked = s.playlist_subdirs;
+  $("setNumber").checked = s.number_files;
+  $("setSkipDup").checked = s.skip_duplicates;
+  $("setM3u").checked = s.make_m3u;
+  $("setEmbedSubs").checked = s.embed_subs;
+  $("setTags").checked = s.search_audio_tags;
+  $("setNotify").checked = s.notify_on_complete;
+  $("setCookies").value = s.cookies_file || "";
+  $("setPoll").value = s.poll_minutes;
+  $("pollVal").textContent = s.poll_minutes;
+  renderSubs(s.subscriptions || []);
+}
+
+function renderSubs(subs) {
+  const ul = $("subList");
+  ul.innerHTML = "";
+  subs.forEach(function (u, i) {
+    const li = document.createElement("li");
+    const span = document.createElement("span");
+    span.textContent = u;
+    li.appendChild(span);
+    li.appendChild(btn("Rimuovi", async function () {
+      settings.subscriptions.splice(i, 1);
+      settings = await invoke("save_settings", { settings: settings });
+      fillSettings(settings);
+    }));
+    ul.appendChild(li);
+  });
+}
+
+async function saveAllSettings() {
+  settings.language = $("setLang").value;
+  settings.custom_engine = $("setEngine").value.trim();
+  settings.start_with_system = $("setAutoStart").checked;
+  settings.autoplay = $("setAutoplay").checked;
+  settings.confirm_exit = $("setConfirmExit").checked;
+  settings.max_concurrent = parseInt($("setConc").value, 10) || 2;
+  settings.prevent_sleep = $("setPreventSleep").checked;
+  settings.playlist_subdirs = $("setSubdirs").checked;
+  settings.number_files = $("setNumber").checked;
+  settings.skip_duplicates = $("setSkipDup").checked;
+  settings.make_m3u = $("setM3u").checked;
+  settings.embed_subs = $("setEmbedSubs").checked;
+  settings.search_audio_tags = $("setTags").checked;
+  settings.notify_on_complete = $("setNotify").checked;
+  settings.poll_minutes = parseInt($("setPoll").value, 10) || 30;
+  settings.save_dir = computeSaveDir();
+  settings.container = $("formatSel").value;
+  settings = await invoke("save_settings", { settings: settings });
+  $("modeSel").value = settings.download_mode;
+  $("qualitySel").value = settings.quality;
+  $("formatSel").value = settings.container || "auto";
+  $("autoplay").checked = settings.autoplay;
+  applyI18n();
+}
+
+["setLang","setEngine","setAutoStart","setAutoplay","setConfirmExit",
+ "setPreventSleep","setSubdirs","setNumber","setSkipDup","setM3u",
+ "setEmbedSubs","setTags","setNotify"].forEach(function (id) {
+  $(id).onchange = saveAllSettings;
+});
+$("setConc").oninput = function () { $("concVal").textContent = $("setConc").value; };
+$("setConc").onchange = saveAllSettings;
+$("setPoll").oninput = function () { $("pollVal").textContent = $("setPoll").value; };
+$("setPoll").onchange = saveAllSettings;
+
+$("gearBtn").onclick = function () { $("settingsModal").hidden = false; };
+$("settingsClose").onclick = function () { $("settingsModal").hidden = true; };
+
+Array.prototype.forEach.call(
+  document.querySelectorAll(".settings-nav button"),
+  function (b) {
+    b.onclick = function () {
+      Array.prototype.forEach.call(
+        document.querySelectorAll(".settings-nav button"),
+        function (x) { x.classList.remove("active"); }
+      );
+      Array.prototype.forEach.call(
+        document.querySelectorAll(".tab"),
+        function (x) { x.classList.remove("active"); }
+      );
+      b.classList.add("active");
+      $("tab-" + b.dataset.tab).classList.add("active");
+    };
+  }
+);
+
+$("cookiesBtn").onclick = async function () {
+  const f = await invoke("pick_file");
+  if (f) {
+    $("setCookies").value = f;
+    saveAllSettings();
+  }
+};
+
+$("subAdd").onclick = async function () {
+  const u = $("subInput").value.trim();
+  if (!u) return;
+  if (!settings.subscriptions.some(function (x) { return x === u; })) {
+    settings.subscriptions.push(u);
+  }
+  $("subInput").value = "";
+  settings = await invoke("save_settings", { settings: settings });
+  fillSettings(settings);
+};
+
+// ---------- import / export ----------
+$("importBtn").onclick = async function () {
+  const urls = await invoke("import_links");
+  if (urls && urls.length) {
+    $("links").value =
+      ($("links").value ? $("links").value.trimEnd() + "\n" : "") + urls.join("\n");
+    $("statusText").textContent = tr("importedPrefix") + urls.length + tr("importedSuffix");
+  }
+};
+$("exportBtn").onclick = function () {
+  const all = $("links").value.split(/\r?\n/).map(function (u) { return u.trim(); })
+    .filter(Boolean);
+  if (!all.length) return;
+  invoke("export_links", { links: all });
+};
+
+// ---------- avvio ----------
+async function init() {
+  await listen(EVT_TASKS, function (e) {
+    tasks = (e.payload && e.payload.tasks) || [];
+    renderTasksSoon();
+  });
+
+  await listen("ui://layout", function (e) {
+    const p = e.payload;
+    if (typeof p.browserOpen === "boolean") {
+      document.body.classList.toggle("browser-open", p.browserOpen);
+      document.documentElement.style.setProperty(
+        "--browser-h",
+        (p.browserOpen ? p.browserHeight : 0) + "px"
+      );
+    }
+  });
+
+  await listen("ui://confirm-exit", function () {
+    $("exitModal").hidden = false;
+  });
+  $("exitCancel").onclick = function () { $("exitModal").hidden = true; };
+  $("exitConfirm").onclick = function () { invoke("app_exit"); };
+
+  // la frascia browser e' sempre visibile; la sua webview si apre a richiesta
+  document.body.classList.add("browser-strip-visible");
+
+  settings = await invoke("get_settings");
+  fillSettings(settings);
+  applyI18n();
+  $("modeSel").value = settings.download_mode;
+  $("qualitySel").value = settings.quality;
+  $("autoplay").checked = settings.autoplay;
+
+  services = await invoke("list_services");
+  const icons = $("srvIcons");
+  const sel = $("srvSel");
+  sel.innerHTML = "";
+  icons.innerHTML = "";
+  services.forEach(function (s) {
+    const chip = document.createElement("span");
+    chip.className = "srv";
+    chip.innerHTML = '<span class="dot" style="background:' + s.color + '"></span>' + s.name;
+    chip.onclick = function () {
+      currentService = s.name;
+      invoke("browser_open", { url: s.home });
+    };
+    icons.appendChild(chip);
+
+    const opt = document.createElement("option");
+    opt.value = s.name;
+    opt.textContent = s.name;
+    sel.appendChild(opt);
+  });
+  sel.value = "YouTube";
+
+  const summary = await invoke("get_tasks");
+  tasks = summary.tasks || [];
+  renderTasks();
+}
+
+init();

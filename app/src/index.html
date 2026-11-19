@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <title>VideoDownloader</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- BARRA STRUMENTI -->
+  <header class="toolbar">
+    <button id="pasteBtn" class="btn-primary">Incolla il collegamento</button>
+    <label class="switch" title="Scarica automaticamente i link incollati">
+      <input type="checkbox" id="autoplay" />
+      <span class="track"></span>
+    </label>
+    <span id="tbSub" class="tb-sub">Scarica subito</span>
+
+    <div class="tb-group">
+      <span id="tbLbDl" class="tb-label">Scarica</span>
+      <select id="modeSel">
+        <option value="video">Video</option>
+        <option value="audio">Audio</option>
+        <option value="subs">Sottotitoli</option>
+        <option value="audio_track">Tracce audio</option>
+      </select>
+      <span id="tbLbQ" class="tb-label">Qualità</span>
+      <select id="qualitySel">
+        <option value="best">Il meglio</option>
+        <option value="4320">UHD 8K</option>
+        <option value="2160">HD 4K</option>
+        <option value="1440">HQ 2K</option>
+        <option value="1080">1080p</option>
+        <option value="720">720p</option>
+        <option value="480">480p</option>
+        <option value="360">360p</option>
+        <option value="240">240p</option>
+        <option value="144">144p</option>
+      </select>
+      <span id="tbLbFmt" class="tb-label">Formato</span>
+      <select id="formatSel">
+        <option value="auto">Auto</option>
+        <option value="mp4">MP4</option>
+        <option value="mkv">MKV</option>
+        <option value="webm">WEBM</option>
+        <option value="mov">MOV</option>
+        <option value="avi">AVI</option>
+      </select>
+      <span id="tbLbSave" class="tb-label">Salva in</span>
+      <select id="saveSel">
+        <option value="videos">Videos</option>
+        <option value="downloads">Downloads</option>
+        <option value="documents">Documents</option>
+        <option value="custom">Sfoglia...</option>
+      </select>
+    </div>
+
+    <div class="tb-right">
+      <span id="badge" class="badge" hidden>0</span>
+      <button id="gearBtn" class="icon-btn" title="Impostazioni">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- AREA LINK -->
+  <section id="linksArea" class="links-area">
+    <textarea id="links" placeholder="Incolla qui uno o piu' link (uno per riga), oppure usa il browser in basso..."></textarea>
+    <div class="links-actions">
+      <button id="downloadBtn" class="btn-primary">Scarica ora</button>
+      <button id="importBtn">Importa link</button>
+      <button id="exportBtn">Esporta link</button>
+      <button id="clearBtn">Svuota</button>
+    </div>
+  </section>
+
+  <!-- CODA DOWNLOAD -->
+  <main id="taskList" class="task-list"></main>
+
+  <!-- FRASCIA BROWSER -->
+  <div id="browserStrip" class="browser-strip">
+    <div class="brow-nav">
+      <button id="bHome" class="icon-btn" title="Home"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3l9 8h-3v9h-5v-6H11v6H6v-9H3z"/></svg></button>
+      <button id="bBack" class="icon-btn" title="Indietro"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg></button>
+      <button id="bFwd" class="icon-btn" title="Avanti"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></button>
+      <button id="bClose" class="icon-btn" title="Chiudi browser"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="brow-search">
+      <input id="addr" type="text" placeholder="Cerca o incolla un url..." />
+      <select id="srvSel"></select>
+      <button id="bGo" class="btn-primary small">Ricerca</button>
+    </div>
+    <div id="srvIcons" class="srv-icons"></div>
+  </div>
+
+  <!-- BARRA DI STATO -->
+  <footer id="statusBar" class="statusbar"><span id="statusText">Pronto.</span></footer>
+
+  <!-- IMPOSTAZIONI -->
+  <div id="settingsModal" class="modal" hidden>
+    <div class="modal-box">
+      <aside class="settings-nav">
+        <button data-tab="generale" class="active">Generale</button>
+        <button data-tab="avanzati">Avanzati</button>
+        <button data-tab="notifica">Notifica</button>
+        <button data-tab="autorizzazione">Autorizzazione</button>
+        <button data-tab="sottoscrizioni">Sottoscrizioni</button>
+      </aside>
+      <div class="settings-body">
+        <div id="tab-generale" class="tab active">
+          <h2>Generale</h2>
+          <label>Lingua
+            <select id="setLang"><option value="it">Italiano</option><option value="en">English</option></select>
+          </label>
+          <div class="row"><span>Motore yt-dlp personalizzato (percorso, vuoto = auto)</span><input id="setEngine" type="text" placeholder="es. C:\\tools\\yt-dlp.exe" /></div>
+          <div class="row"><span>Avvia con il sistema</span><input type="checkbox" id="setAutoStart" /></div>
+          <div class="row"><span>Scarica automaticamente i link incollati</span><input type="checkbox" id="setAutoplay" /></div>
+          <div class="row"><span>Conferma l'uscita se ci sono download attivi</span><input type="checkbox" id="setConfirmExit" /></div>
+        </div>
+        <div id="tab-avanzati" class="tab">
+          <h2>Avanzati</h2>
+          <label>Download simultanei: <b id="concVal">2</b>
+            <input id="setConc" type="range" min="1" max="8" step="1" />
+          </label>
+          <p class="hint">Un valore alto accelera ma puo' portare a limitazioni temporanee da parte dei servizi.</p>
+          <div class="row"><span>Previeni la sospensione durante i download</span><input type="checkbox" id="setPreventSleep" /></div>
+          <div class="row"><span>Sottocartelle per playlist e canali</span><input type="checkbox" id="setSubdirs" /></div>
+          <div class="row"><span>Numera i file nelle playlist</span><input type="checkbox" id="setNumber" /></div>
+          <div class="row"><span>Salta i duplicati gia' scaricati</span><input type="checkbox" id="setSkipDup" /></div>
+          <div class="row"><span>Genera file .m3u per le playlist</span><input type="checkbox" id="setM3u" /></div>
+          <div class="row"><span>Incorpora sottotitoli nel video se possibili</span><input type="checkbox" id="setEmbedSubs" /></div>
+          <div class="row"><span>Cerca tag audio in base al titolo</span><input type="checkbox" id="setTags" /></div>
+        </div>
+        <div id="tab-notifica" class="tab">
+          <h2>Notifica</h2>
+          <div class="row"><span>Mostra una notifica quando il download e' finito</span><input type="checkbox" id="setNotify" /></div>
+          <p class="hint">Le notifiche usano quelle di Windows: nessun dato lascia il PC.</p>
+        </div>
+        <div id="tab-autorizzazione" class="tab">
+          <h2>Autorizzazione</h2>
+          <p class="hint">Per i video privati o con restrinzioni di eta' importa un file cookies.txt (Netscape) esportato dal browser con un'estensione tipo "Get cookies.txt".</p>
+          <div class="row">
+            <input id="setCookies" type="text" readonly placeholder="nessun file selezionato" />
+            <button id="cookiesBtn">Scegli cookies.txt</button>
+          </div>
+        </div>
+        <div id="tab-sottoscrizioni" class="tab">
+          <h2>Sottoscrizioni</h2>
+          <p class="hint">Canali o playlist controllati ogni ciclo: i nuovi video vengono scaricati automaticamente (solo contenuti mai scaricati).</p>
+          <div class="row">
+            <input id="subInput" type="text" placeholder="url di canale o playlist" />
+            <button id="subAdd">Aggiungi</button>
+          </div>
+          <label>Frequenza di controllo: <b id="pollVal">30</b> min
+            <input id="setPoll" type="range" min="5" max="180" step="5" />
+          </label>
+          <ul id="subList" class="sub-list"></ul>
+        </div>
+        <div class="settings-foot">
+          <button id="settingsClose" class="btn-primary">Fatto</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONFERMA USCITA -->
+  <div id="exitModal" class="modal" hidden>
+    <div class="modal-box small">
+      <h2 id="exitTitle">Download in corso</h2>
+      <p id="exitMsg">Chiudere l'app ora interrompe i download attivi. Continuare?</p>
+      <div class="settings-foot">
+        <button id="exitCancel">Annulla</button>
+        <button id="exitConfirm" class="btn-primary">Chiudi comunque</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

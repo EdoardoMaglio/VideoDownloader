@@ -1,0 +1,26 @@
+[package]
+name = "videodownloader"
+version = "0.2.0"
+description = "Download video e audio da mille siti, con browser integrato"
+authors = ["you"]
+edition = "2021"
+
+[lib]
+name = "videodownloader_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "unstable"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+windows = { version = "0.61", features = ["Win32_System_Power", "Win32_Foundation"] }
+
+[profile.release]
+strip = true
+lto = true

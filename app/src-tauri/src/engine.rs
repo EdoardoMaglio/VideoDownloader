@@ -71,7 +71,7 @@ fn json_tasks(tasks: &[Task], active: usize) -> serde_json::Value {
     serde_json::json!({ "tasks": tasks, "active": active })
 }
 
-fn is_pinterest(url: &str) -> bool {
+fn is_gallery_site(url: &str) -> bool {
     let u = url.to_lowercase();
     let mut u = u.as_str();
     for p in ["https://", "http://", "www."] {
@@ -79,7 +79,12 @@ fn is_pinterest(url: &str) -> bool {
             u = &u[p.len()..];
         }
     }
-    u.starts_with("pinterest.") || u.starts_with("pin.it/")
+    // siti con caroselli / gallerie di immagini: meglio gallery-dl di yt-dlp
+    u.starts_with("pinterest.")
+        || u.starts_with("pin.it/")
+        || u.starts_with("instagram.com")
+        || u.starts_with("reddit.com")
+        || u.starts_with("old.reddit.com")
 }
 
 fn detect_ytdlp() -> Vec<String> {
@@ -220,7 +225,7 @@ fn archive_path(data: &Path, url: &str, subscription: bool) -> PathBuf {
 
 pub fn build_args(s: &Settings, url: &str, data: &Path, subscription: bool) -> Vec<String> {
     let outdir = out_dir(s);
-    if is_pinterest(&url.to_lowercase()) {
+    if is_gallery_site(&url.to_lowercase()) {
         let mut cmd = find_gallery_dl();
         cmd.push("--directory".into());
         cmd.push(outdir);
@@ -486,7 +491,7 @@ fn run_task(app: AppHandle, id: u64, url: String, subscription: bool) {
         s
     };
     let data = state.data_dir.lock().unwrap().clone();
-    let engine = if is_pinterest(&url.to_lowercase()) {
+    let engine = if is_gallery_site(&url.to_lowercase()) {
         find_gallery_dl()
     } else {
         find_engine(&settings)

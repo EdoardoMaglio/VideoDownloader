@@ -161,8 +161,10 @@ fn pick_file(app: tauri::AppHandle) -> Option<String> {
     Some(path.to_string_lossy().to_string())
 }
 
+// async: la creazione della webview figlia (add_child) muore in deadlock se
+// chiamata da un comando sincrono su Windows (limitazione WebView2)
 #[tauri::command]
-fn browser_open(app: tauri::AppHandle, url: String) -> Result<(), String> {
+async fn browser_open(app: tauri::AppHandle, url: String) -> Result<(), String> {
     browser::toggle(&app, true);
     browser::navigate(&app, &url)
 }
@@ -173,22 +175,22 @@ fn browser_toggle(app: tauri::AppHandle, open: bool) {
 }
 
 #[tauri::command]
-fn browser_home(app: tauri::AppHandle) -> Result<(), String> {
+async fn browser_home(app: tauri::AppHandle) -> Result<(), String> {
     browser::eval_js(&app, "window.location.href = 'https://www.youtube.com/'")
 }
 
 #[tauri::command]
-fn browser_back(app: tauri::AppHandle) -> Result<(), String> {
+async fn browser_back(app: tauri::AppHandle) -> Result<(), String> {
     browser::eval_js(&app, "window.history.back()")
 }
 
 #[tauri::command]
-fn browser_forward(app: tauri::AppHandle) -> Result<(), String> {
+async fn browser_forward(app: tauri::AppHandle) -> Result<(), String> {
     browser::eval_js(&app, "window.history.forward()")
 }
 
 #[tauri::command]
-fn browser_search(app: tauri::AppHandle, service: String, query: String) -> Result<(), String> {
+async fn browser_search(app: tauri::AppHandle, service: String, query: String) -> Result<(), String> {
     // se la casella contiene un url, navighiamo direttamente
     let q = query.trim();
     if q.starts_with("http://") || q.starts_with("https://") {

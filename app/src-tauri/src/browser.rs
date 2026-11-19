@@ -5,6 +5,8 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl};
 
 pub const BROWSER_LABEL: &str = "browser";
 pub const DEFAULT_HEIGHT: f64 = 420.0;
+// altezza della barra del browser (parte della UI principale, sempre sopra)
+pub const TOPBAR: f64 = 48.0;
 
 #[derive(Default, Clone, Copy)]
 pub struct BrowserLayout {
@@ -43,13 +45,24 @@ pub fn layout(app: &AppHandle) {
     let h = if bl.open { bl.height } else { 0.0 };
 
     if let Some(wv) = app.get_webview(BROWSER_LABEL) {
-        if h > 0.0 {
-            let rect = tauri::Rect {
-                position: tauri::LogicalPosition::new(0.0, logical.height - h).into(),
-                size: tauri::LogicalSize::new(logical.width, h).into(),
-            };
-            let _ = wv.set_bounds(rect);
-        }
+        let rect = if h > 0.0 {
+            // sotto la barra del browser: da TOPBAR fino al fondo finestra
+            tauri::Rect {
+                position: tauri::LogicalPosition::new(0.0, TOPBAR).into(),
+                size: tauri::LogicalSize::<f64>::new(
+                    logical.width,
+                    (logical.height - TOPBAR).max(80.0),
+                )
+                .into(),
+            }
+        } else {
+            // chiuso: nascosta sotto il bordo inferiore della finestra
+            tauri::Rect {
+                position: tauri::LogicalPosition::new(0.0, logical.height + 60.0).into(),
+                size: tauri::LogicalSize::new(10.0, 10.0).into(),
+            }
+        };
+        let _ = wv.set_bounds(rect);
     }
     let _ = win.emit(
         "ui://layout",
@@ -86,8 +99,12 @@ pub fn ensure_webview(app: &AppHandle, start_url: &str) -> Result<(), String> {
     let physical = win.inner_size().map_err(|e| e.to_string())?;
     let logical = physical.to_logical(scale);
     let rect = tauri::Rect {
-        position: tauri::LogicalPosition::new(0.0, logical.height - DEFAULT_HEIGHT).into(),
-        size: tauri::LogicalSize::new(logical.width, DEFAULT_HEIGHT).into(),
+        position: tauri::LogicalPosition::new(0.0, TOPBAR).into(),
+        size: tauri::LogicalSize::<f64>::new(
+            logical.width,
+            (logical.height - TOPBAR).max(80.0),
+        )
+        .into(),
     };
     win.add_child(builder, rect.position, rect.size)
         .map_err(|e| e.to_string())?;

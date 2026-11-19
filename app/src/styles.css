@@ -27,9 +27,27 @@ body {
   display: flex;
   flex-direction: column;
 }
-/* quando il browser e' aperto, la parte alta della finestra resta all'UI:
-   gli elementi a fondo pagina tengono conto dell'altezza */
-body.browser-open { padding-bottom: var(--browser-h); }
+/* quando il browser e' aperto: mostra solo la barra del browser in alto
+   (la webview del browser occupa tutto il resto) */
+body.browser-open .toolbar,
+body.browser-open #linksArea,
+body.browser-open #taskList,
+body.browser-open #statusBar { display: none; }
+
+body.browser-open #browserStrip {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  height: 48px;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-top: none;
+  border-bottom: 1px solid #101010;
+  z-index: 40;
+}
+body.browser-open #browserStrip .srv-icons { display: none; }
+body.browser-open #browserStrip .brow-search input { flex: 1; }
 
 .toolbar {
   display: flex;

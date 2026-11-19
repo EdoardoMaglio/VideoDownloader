@@ -32,7 +32,9 @@ const I18N = {
     importLinks: "Importa link",
     exportLinks: "Esporta link",
     clear: "Svuota",
-    linksPh: "Incolla qui uno o piu' link (uno per riga), oppure usa il browser in basso...",
+    linksPh: "Incolla qui i link (uno o piu', uno per riga) e premi \u00abScarica ora\u00bb...",
+    pasteHint: "Link incollati: premi \u00abScarica ora\u00bb per avviare il download.",
+    pasteAuto: "Link aggiunti alla coda: download avviati.",
     addrPh: "Cerca o incolla un url...",
     search: "Ricerca",
     homeT: "Home",
@@ -114,7 +116,9 @@ const I18N = {
     importLinks: "Import links",
     exportLinks: "Export links",
     clear: "Clear",
-    linksPh: "Paste one or more links here (one per line), or use the browser below...",
+    linksPh: "Paste links here (one or more, one per line) and press \"Download now\"...",
+    pasteHint: "Links pasted: press \"Download now\" to start the download.",
+    pasteAuto: "Links added to the queue: download started.",
     addrPh: "Search or paste a url...",
     search: "Search",
     homeT: "Home",
@@ -425,8 +429,10 @@ $("pasteBtn").onclick = async function () {
     if (!urls.length) return;
     if (settings.autoplay) {
       await invoke("add_urls", { urls: urls });
+      $("statusText").textContent = tr("pasteAuto");
     } else {
       $("links").value = ($("links").value ? $("links").value.trimEnd() + "\n" : "") + urls.join("\n");
+      $("statusText").textContent = tr("pasteHint");
     }
   } catch (e) {
     $("statusText").textContent = tr("clipboardErr");

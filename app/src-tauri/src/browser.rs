@@ -45,24 +45,22 @@ pub fn layout(app: &AppHandle) {
     let h = if bl.open { bl.height } else { 0.0 };
 
     if let Some(wv) = app.get_webview(BROWSER_LABEL) {
-        let rect = if h > 0.0 {
+        if h > 0.0 {
             // sotto la barra del browser: da TOPBAR fino al fondo finestra
-            tauri::Rect {
+            let rect = tauri::Rect {
                 position: tauri::LogicalPosition::new(0.0, TOPBAR).into(),
                 size: tauri::LogicalSize::<f64>::new(
                     logical.width,
                     (logical.height - TOPBAR).max(80.0),
                 )
                 .into(),
-            }
+            };
+            let _ = wv.set_bounds(rect);
+            let _ = wv.show();
         } else {
-            // chiuso: nascosta sotto il bordo inferiore della finestra
-            tauri::Rect {
-                position: tauri::LogicalPosition::new(0.0, logical.height + 60.0).into(),
-                size: tauri::LogicalSize::new(10.0, 10.0).into(),
-            }
-        };
-        let _ = wv.set_bounds(rect);
+            // chiuso: nascosta davvero (il solo bounds fuori schermo non basta)
+            let _ = wv.hide();
+        }
     }
     let _ = win.emit(
         "ui://layout",

@@ -193,7 +193,7 @@ function setOption(id, value, key) {
   const sel = $(id);
   if (!sel) return;
   const opt = sel.querySelector('option[value="' + value + '"]');
-  if (opt) opt.textContent = t(key);
+  if (opt) opt.textContent = tr(key);
 }
 
 function rowText(inputId, key) {
@@ -201,7 +201,7 @@ function rowText(inputId, key) {
   if (!el) return;
   const row = el.closest(".row");
   const span = row && row.querySelector("span");
-  if (span) span.textContent = t(key);
+  if (span) span.textContent = tr(key);
 }
 
 function labelText(inputId, key, suffix) {
@@ -209,7 +209,7 @@ function labelText(inputId, key, suffix) {
   if (!el) return;
   const lab = el.closest("label");
   if (lab && lab.firstChild && lab.firstChild.nodeType === 3) {
-    lab.firstChild.nodeValue = t(key) + (suffix || "");
+    lab.firstChild.nodeValue = tr(key) + (suffix || "");
   }
 }
 
@@ -217,15 +217,16 @@ function hintText(tabId, key) {
   const tab = $("tab-" + tabId);
   if (tab) {
     tab.querySelectorAll(".hint").forEach(function (h) {
-      h.textContent = t(key);
+      h.textContent = tr(key);
     });
   }
 }
 
 function applyI18n() {
-  const lang = (settings && settings.language) || "it";
-  if (I18N[lang]) LANG = lang;
-  document.documentElement.lang = LANG;
+  try {
+    const lang = (settings && settings.language) || "it";
+    if (I18N[lang]) LANG = lang;
+    document.documentElement.lang = LANG;
 
   $("pasteBtn").textContent = tr("paste");
   $("tbSub").textContent = tr("autoDl");
@@ -255,11 +256,11 @@ function applyI18n() {
 
   document.querySelectorAll(".settings-nav button").forEach(function (b) {
     const k = "tab" + b.dataset.tab.charAt(0).toUpperCase() + b.dataset.tab.slice(1);
-    b.textContent = t(k);
+    b.textContent = tr(k);
     const tab = $("tab-" + b.dataset.tab);
     if (tab) {
       const h = tab.querySelector("h2");
-      if (h) h.textContent = t(k);
+      if (h) h.textContent = tr(k);
     }
   });
   labelText("setLang", "langLabel");
@@ -297,6 +298,10 @@ function applyI18n() {
 
   if (!$("statusText").textContent.startsWith(tr("statusActive"))) {
     $("statusText").textContent = tr("statusReady");
+  }
+  } catch (e) {
+    // mai bloccare l'avvio della UI per un problema di traduzione
+    console.error("i18n:", e);
   }
 }
 

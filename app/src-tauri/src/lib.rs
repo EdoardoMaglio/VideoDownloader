@@ -281,6 +281,31 @@ pub fn run() {
             *handle.state::<SettingsHolder>().0.lock().unwrap() = s.clone();
             engine::start_poller(handle.clone());
 
+            // self-test del browser: solo con VDL_BROWSER_SELFTEST=1,
+            // apre e chiude il browser e scrive ogni passo su
+            // app/browser-debug.log
+            if std::env::var("VDL_BROWSER_SELFTEST").as_deref() == Ok("1") {
+                let h = handle.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(4));
+                    browser::dlog("SELFTEST: begin, opening browser");
+                    if let Err(e) = browser::navigate(&h, "https://example.com") {
+                        browser::dlog(&format!("SELFTEST: navigate err {e}"));
+                    }
+                    std::thread::sleep(Duration::from_secs(4));
+                    browser::dlog(&format!(
+                        "SELFTEST: after open, wv_exists={}",
+                        h.get_webview(browser::BROWSER_LABEL).is_some()
+                    ));
+                    browser::toggle(&h, false);
+                    std::thread::sleep(Duration::from_secs(3));
+                    browser::dlog(&format!(
+                        "SELFTEST: after close, wv_exists={}",
+                        h.get_webview(browser::BROWSER_LABEL).is_some()
+                    ));
+                });
+            }
+
             // rinfresco periodico del layout del browser: massimizzo/schermo
             // intero a volte non generano (o li perdiamo) eventi affidabili,
             // cosi' la webview resta alla dimensione vecchia; qui la

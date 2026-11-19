@@ -29,6 +29,25 @@ impl Default for BrowserLayout {
 
 pub struct BrowserState(pub std::sync::Mutex<BrowserLayout>);
 
+// log diagnostico: attivo solo con VDL_BROWSER_SELFTEST=1
+pub fn dlog(msg: &str) {
+    if std::env::var("VDL_BROWSER_SELFTEST").as_deref() != Ok("1") {
+        return;
+    }
+    use std::io::Write;
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("C:/Users/user/VideoDownloader/app/browser-debug.log")
+    {
+        let _ = writeln!(f, "[{ts}] {msg}");
+    }
+}
+
 fn services() -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
     // (nome, colore, home, url di ricerca con {q})
     vec![
@@ -56,16 +75,27 @@ pub fn layout(app: &AppHandle) {
 }
 
 fn layout_on_main(app: &AppHandle) {
-    let Some(win) = app.get_webview_window("main") else { return };
+    dlog("layout_on_main: enter");
+    // NB: get_webview_window("main") ritorna None dopo la prima add_child
+    // (finestra multi-webview): serve get_window, che resta valido
+    let Some(win) = app.get_window("main") else {
+        dlog("layout_on_main: NO main window");
+        return;
+    };
     let scale = win.scale_factor().unwrap_or(1.0);
     let Ok(physical) = win.inner_size() else { return };
     let logical = physical.to_logical(scale);
 
     let st = app.state::<BrowserState>();
     let bl = st.0.lock().unwrap().clone();
-    let h = if bl.open { bl.height } else { 0.0 };
+    let bopen = bl.open;
+    let h = if bopen { bl.height } else { 0.0 };
 
     if let Some(wv) = app.get_webview(BROWSER_LABEL) {
+        dlog(&format!(
+            "layout_on_main: webview found, open={} h={} logical={}x{}",
+            bopen, h, logical.width, logical.height
+        ));
         if h > 0.0 {
             // sotto la barra del browser: da TOPBAR fino al fondo finestra
             let pos = tauri::LogicalPosition::<f64>::new(0.0, TOPBAR);
@@ -97,6 +127,7 @@ fn layout_on_main(app: &AppHandle) {
                     .map(|t| now.duration_since(t).as_secs_f64() > 2.0)
                     .unwrap_or(true);
                 if late {
+                    dlog("layout_on_main: RECREATE (size wrong)");
                     st.0.lock().unwrap().last_recreate = Some(now);
                     let url = wv
                         .url()
@@ -117,13 +148,24 @@ fn layout_on_main(app: &AppHandle) {
                 position: pos.into(),
                 size: size.into(),
             };
-            let _ = wv.set_bounds(rect);
-            let _ = wv.show();
+            let r1 = wv.set_bounds(rect);
+            let r2 = wv.show();
+            dlog(&format!(
+                "layout_on_main: set_bounds={r1:?} show={r2:?}"
+            ));
         } else {
             // chiuso: la webview viene DISTRUTTA, cosi' non puo' restare
             // a vista in nessun caso
-            let _ = wv.close();
+            let r = wv.close();
+            dlog(&format!(
+                "layout_on_main: CLOSE branch, close() result={r:?}"
+            ));
         }
+    } else {
+        dlog(&format!(
+            "layout_on_main: webview NOT found (open={} h={})",
+            bopen, h
+        ));
     }
     let _ = win.emit(
         "ui://layout",

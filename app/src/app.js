@@ -36,6 +36,8 @@ const I18N = {
     pasteHint: "Link incollati: premi \u00abScarica ora\u00bb per avviare il download.",
     pasteAuto: "Link aggiunti alla coda: download avviati.",
     addrPh: "Cerca o incolla un url...",
+    quickPh: "Incolla qui i link (uno o piu', uno per riga) e premi Invio...",
+    quickAdd: "Scarica",
     search: "Ricerca",
     homeT: "Home",
     backT: "Indietro",
@@ -120,6 +122,8 @@ const I18N = {
     pasteHint: "Links pasted: press \"Download now\" to start the download.",
     pasteAuto: "Links added to the queue: download started.",
     addrPh: "Search or paste a url...",
+    quickPh: "Paste links here (one or more, one per line) and press Enter...",
+    quickAdd: "Download",
     search: "Search",
     homeT: "Home",
     backT: "Back",
@@ -246,6 +250,8 @@ function applyI18n() {
   setOption("saveSel", "custom", "saveCustom");
   $("links").placeholder = tr("linksPh");
   $("addr").placeholder = tr("addrPh");
+  $("quickLinks").placeholder = tr("quickPh");
+  $("quickAdd").textContent = tr("quickAdd");
   $("bGo").textContent = tr("search");
   $("bHome").title = tr("homeT");
   $("bBack").title = tr("backT");
@@ -455,18 +461,56 @@ $("saveSel").onchange = async function () {
 };
 
 // ---------- browser ----------
+// aggiunto/rimosso subito anche lato UI (l'evento backend arriva dopo e riallinea)
+function markBrowser(openNow) {
+  document.body.classList.toggle("browser-open", openNow);
+  document.documentElement.style.setProperty(
+    "--browser-h",
+    (openNow ? 420 : 0) + "px"
+  );
+}
+function openBrowserAt(url) {
+  markBrowser(true);
+  invoke("browser_open", { url: url });
+}
+function closeBrowserUi() {
+  markBrowser(false);
+  invoke("browser_toggle", { open: false });
+}
+// Esc nell'interfaccia principale: se il browser e' aperto, chiude il browser
+document.addEventListener("keydown", function (e) {
+  if (e.key === "Escape" && document.body.classList.contains("browser-open")) {
+    closeBrowserUi();
+  }
+});
+function addQuick() {
+  const v = $("quickLinks").value;
+  const urls = v.split(/\s+/).map(function (u) { return u.trim(); }).filter(Boolean);
+  if (!urls.length) return;
+  invoke("add_urls", { urls: urls });
+  $("quickLinks").value = "";
+  const b = $("quickAdd");
+  const old = b.textContent;
+  b.textContent = "\u2713";
+  setTimeout(function () { b.textContent = old; }, 1200);
+}
 $("bGo").onclick = function () {
   const q = $("addr").value.trim();
   if (!q) return;
+  markBrowser(true);
   invoke("browser_search", { service: $("srvSel").value, query: q });
 };
 $("addr").addEventListener("keydown", function (e) {
   if (e.key === "Enter") $("bGo").onclick();
 });
-$("bHome").onclick = function () { invoke("browser_home"); };
+$("bHome").onclick = function () { markBrowser(true); invoke("browser_home"); };
 $("bBack").onclick = function () { invoke("browser_back"); };
 $("bFwd").onclick = function () { invoke("browser_forward"); };
-$("bClose").onclick = function () { invoke("browser_toggle", { open: false }); };
+$("bClose").onclick = closeBrowserUi;
+$("quickAdd").onclick = addQuick;
+$("quickLinks").addEventListener("keydown", function (e) {
+  if (e.key === "Enter") addQuick();
+});
 
 // ---------- impostazioni ----------
 function fillSettings(s) {
@@ -645,7 +689,7 @@ async function init() {
     chip.innerHTML = '<span class="dot" style="background:' + s.color + '"></span>' + s.name;
     chip.onclick = function () {
       currentService = s.name;
-      invoke("browser_open", { url: s.home });
+      openBrowserAt(s.home);
     };
     icons.appendChild(chip);
 

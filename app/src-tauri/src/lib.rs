@@ -170,7 +170,9 @@ async fn browser_open(app: tauri::AppHandle, url: String) -> Result<(), String> 
 }
 
 #[tauri::command]
-fn browser_toggle(app: tauri::AppHandle, open: bool) {
+// async: i bounds di una child webview su Windows (WebView2) vanno mai
+// toccati da un comando sincrono, altrimenti si blocca tutto
+async fn browser_toggle(app: tauri::AppHandle, open: bool) {
     browser::toggle(&app, open);
 }
 

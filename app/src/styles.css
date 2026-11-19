@@ -49,6 +49,24 @@ body.browser-open #browserStrip {
 body.browser-open #browserStrip .srv-icons { display: none; }
 body.browser-open #browserStrip .brow-search input { flex: 1; }
 
+/* in modalita' browser: area incolla-link sempre visibile accanto alla ricerca */
+.quick-links { display: none; }
+body.browser-open .quick-links { display: flex; flex: 1.4; }
+.quick-links input {
+  flex: 1;
+  background: #262626;
+  color: #eee;
+  border: 1px solid #101010;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font: 13px system-ui;
+}
+body.browser-open .quick-links input,
+body.browser-open .brow-search input { max-width: none; }
+body.browser-open .brow-search { flex: 1; min-width: 0; }
+body.browser-open .brow-search select { max-width: 110px; }
+body.browser-open .brow-search input { min-width: 60px; }
+
 .toolbar {
   display: flex;
   align-items: center;

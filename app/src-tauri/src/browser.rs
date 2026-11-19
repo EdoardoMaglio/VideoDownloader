@@ -199,13 +199,16 @@ pub const INIT_SCRIPT: &str = r#"
 (function () {
   if (window.__vdlInstalled) return;
   window.__vdlInstalled = true;
-  function send() {
-    var u = window.location.href;
-    var t = document.title || u;
-    window.location.href = 'https://vdl.localhost/add?u=' + encodeURIComponent(u) + '&t=' + encodeURIComponent(t);
+  function closeBrowser() {
+    window.location.href = 'https://vdl.localhost/close';
   }
+  // ESC chiude il browser quando non c'e' un video a tutto schermo
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !document.fullscreenElement) closeBrowser();
+  }, true);
   function install() {
-    if (document.getElementById('vdl-grab')) return;
+    var root = document.body || document.documentElement;
+    if (!root || document.getElementById('vdl-grab')) return;
     var b = document.createElement('button');
     b.id = 'vdl-grab';
     b.textContent = 'Scarica questo contenuto';
@@ -213,7 +216,22 @@ pub const INIT_SCRIPT: &str = r#"
       'background:#5cb85c;color:#fff;border:none;padding:12px 20px;border-radius:24px;' +
       'font:600 14px system-ui;box-shadow:0 4px 14px rgba(0,0,0,.4);cursor:pointer;';
     b.addEventListener('click', function () { b.style.opacity = '0.5'; send(); });
-    (document.body || document.documentElement).appendChild(b);
+    root.appendChild(b);
+    // pulsante di chiusura sempre visibile (anche a tutto schermo)
+    var x = document.createElement('button');
+    x.id = 'vdl-close';
+    x.textContent = '\u2715';
+    x.title = 'Chiudi browser (ESC)';
+    x.style.cssText = 'position:fixed;top:10px;right:10px;z-index:2147483647;' +
+      'background:rgba(217,83,79,.92);color:#fff;border:none;width:36px;height:36px;' +
+      'border-radius:50%;font:700 15px system-ui;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.5);';
+    x.addEventListener('click', closeBrowser);
+    root.appendChild(x);
+  }
+  function send() {
+    var u = window.location.href;
+    var t = document.title || u;
+    window.location.href = 'https://vdl.localhost/add?u=' + encodeURIComponent(u) + '&t=' + encodeURIComponent(t);
   }
   install();
   new MutationObserver(install).observe(document.documentElement, { childList: true, subtree: true });

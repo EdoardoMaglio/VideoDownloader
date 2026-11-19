@@ -229,6 +229,19 @@ pub fn run() {
         .register_uri_scheme_protocol("vdl", |ctx, request| {
             let app = ctx.app_handle();
             let uri = request.uri().to_string();
+            let okresp = |body: String| {
+                tauri::http::Response::builder()
+                    .status(200)
+                    .header("Content-Type", "text/html; charset=utf-8")
+                    .header("Access-Control-Allow-Origin", "*")
+                    .body(body.into_bytes())
+                    .unwrap_or_else(|_| http_err())
+            };
+            // .../close = chiudi il browser (via di fuga: ESC o pulsante in pagina)
+            if uri.contains("/close") {
+                browser::toggle(app, false);
+                return okresp("<!doctype html><html><body>chiuso</body></html>".into());
+            }
             let query = uri.split('?').nth(1).unwrap_or("");
             let mut got_url = String::new();
             let mut got_title = String::new();
@@ -249,12 +262,7 @@ pub fn run() {
             let body = format!(
                 "<!doctype html><html><head><meta charset='utf-8'><style>body{{background:#171717;color:#eee;font:14px system-ui;display:flex;align-items:center;justify-content:center;height:100vh}}</style></head><body><button onclick='window.history.back()'>Aggiunto alla coda. Torna indietro</button><script>setTimeout(function(){{ window.history.back(); }}, 900);</script></body></html>"
             );
-            tauri::http::Response::builder()
-                .status(200)
-                .header("Content-Type", "text/html; charset=utf-8")
-                .header("Access-Control-Allow-Origin", "*")
-                .body(body.into_bytes())
-                .unwrap_or_else(|_| http_err())
+            okresp(body)
         })
         .setup(|app| {
             let handle = app.handle().clone();
@@ -280,7 +288,7 @@ pub fn run() {
                     // massimizza/ripristino/schermo intero: a volte aliqua il
                     // layout arriva prima che le dimensioni siano definitive;
                     // ripetuto il posizionamento con ritardo
-                    for ms in [120u64, 400u64] {
+                    for ms in [120u64, 400u64, 1000u64] {
                         let h2 = handle.clone();
                         std::thread::spawn(move || {
                             std::thread::sleep(Duration::from_millis(ms));

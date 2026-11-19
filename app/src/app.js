@@ -49,6 +49,7 @@ const I18N = {
     resume: "Riprendi",
     remove: "Rimuovi",
     openFolder: "Apri cartella",
+    srvT: "Sito su cui cercare (YouTube, SoundCloud...) — poi scrivi e premi Ricerca",
     s_attivo: "attivo",
     s_attesa: "attesa",
     s_pausa: "pausa",
@@ -130,6 +131,7 @@ const I18N = {
     resume: "Resume",
     remove: "Remove",
     openFolder: "Open folder",
+    srvT: "Site to search on (YouTube, SoundCloud...) — then type and press Search",
     s_attivo: "active",
     s_attesa: "waiting",
     s_pausa: "paused",
@@ -244,6 +246,7 @@ function applyI18n() {
   $("bBack").title = tr("backT");
   $("bFwd").title = tr("fwdT");
   $("bClose").title = tr("closeT");
+  $("srvSel").title = tr("srvT");
   $("gearBtn").title = tr("gearT");
   $("downloadBtn").textContent = tr("dlNow");
   $("importBtn").textContent = tr("importLinks");

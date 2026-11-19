@@ -281,6 +281,18 @@ pub fn run() {
             *handle.state::<SettingsHolder>().0.lock().unwrap() = s.clone();
             engine::start_poller(handle.clone());
 
+            // rinfresco periodico del layout del browser: massimizzo/schermo
+            // intero a volte non generano (o li perdiamo) eventi affidabili,
+            // cosi' la webview resta alla dimensione vecchia; qui la
+            // ritarghiamo comunque entro un secondo
+            {
+                let h = handle.clone();
+                std::thread::spawn(move || loop {
+                    std::thread::sleep(Duration::from_millis(800));
+                    browser::layout(&h);
+                });
+            }
+
             // layout della finestra: la webview ui occupa tutto, il browser si
             // sovrappone in basso quando aperto
             let win = handle.get_webview_window("main").unwrap();

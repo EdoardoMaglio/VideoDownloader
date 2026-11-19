@@ -35,6 +35,14 @@ fn services() -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
 }
 
 pub fn layout(app: &AppHandle) {
+    // WebView2 su Windows esige che bounds/show/hide di una webview figlia
+    // partano dal thread principale (UI); da altri thread falliscono in
+    // silenzio. Qualsiasi chiamata arriva a layout_on_main via main thread.
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || layout_on_main(&h));
+}
+
+fn layout_on_main(app: &AppHandle) {
     let Some(win) = app.get_webview_window("main") else { return };
     let scale = win.scale_factor().unwrap_or(1.0);
     let Ok(physical) = win.inner_size() else { return };
@@ -58,8 +66,14 @@ pub fn layout(app: &AppHandle) {
             let _ = wv.set_bounds(rect);
             let _ = wv.show();
         } else {
-            // chiuso: nascosta davvero (il solo bounds fuori schermo non basta)
+            // chiuso: nascosta davvero, piu' spostata fuori vista come
+            // ridondanza (hide basterebbe, ma meglio due meccanismi)
             let _ = wv.hide();
+            let off = tauri::Rect {
+                position: tauri::LogicalPosition::new(0.0, logical.height + 120.0).into(),
+                size: tauri::LogicalSize::<f64>::new(10.0, 10.0).into(),
+            };
+            let _ = wv.set_bounds(off);
         }
     }
     let _ = win.emit(

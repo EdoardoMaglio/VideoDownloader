@@ -1,6 +1,6 @@
 # VideoDownloader — eseguibili pronti all'uso
 
-- `VideoDownloader-v0.2.1.exe` — app Windows (Tauri 2), frontend incorporato: nessuna installazione, basta avviare il doppio clic. Include AegisBlock integrato (adblock nel browser), browser integrato con incolla-link e gestione coda.
+- `VideoDownloader-v0.2.2.exe` — app Windows (Tauri 2), frontend incorporato: nessuna installazione, basta avviare il doppio clic. Include AegisBlock integrato (adblock nel browser), browser integrato con incolla-link e gestione coda, selettori codec/framerate, limite di velocita' e retry automatici, pulsante "Riprova", estrazione cookie dal browser integrato, vassoio di sistema.
 
 ## Requisiti
 

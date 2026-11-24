@@ -349,6 +349,33 @@ pub fn run() {
                 });
             }
 
+            // telemetria permanente aegis: legge il cookie vdlaegis scritto
+            // dagli script iniettati nel browser e lo logga solo quando cambia
+            {
+                let h = handle.clone();
+                std::thread::spawn(move || {
+                    let mut last = String::new();
+                    loop {
+                        std::thread::sleep(Duration::from_secs(10));
+                        if let Some(wv) = h.get_webview(browser::BROWSER_LABEL) {
+                            if let Ok(cs) = wv.cookies_for_url(
+                                "https://www.youtube.com/".parse().unwrap(),
+                            ) {
+                                for c in cs {
+                                    if c.name() == "vdlaegis" {
+                                        let v = c.value().to_string();
+                                        if v != last {
+                                            browser::ping_log(&format!("COOKIE {v}"));
+                                            last = v;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+
             // rinfresco periodico del layout del browser: massimizzo/schermo
             // intero a volte non generano (o li perdiamo) eventi affidabili,
             // cosi' la webview resta alla dimensione vecchia; qui la

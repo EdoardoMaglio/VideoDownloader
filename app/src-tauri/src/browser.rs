@@ -379,6 +379,17 @@ pub const ADBLOCK_YT: &str = include_str!("./adblock/youtube.js");
 // probe: conferma che il protocollo vdl:// risponde dalla pagina; se non
 // risponde nasconde i pulsanti iniettati che dipendono da esso
 pub const AEGIS_PING: &str = r#"
+function vdlCookie() {
+  var r = window.__AEGIS_DEBUG || {};
+  try {
+    document.cookie = 'vdlaegis=' + (window.__AEGIS_INCLUDED ? 'M' : '-') +
+      (window.__vdlNetBan ? 'N' : '-') + (window.__VDL_YT_COSM ? 'Y' : '-') +
+      '|ST' + (r.stripped || 0) + '|AP' + (r.playerApi || 0) +
+      '; path=/; max-age=300';
+  } catch (e) {}
+}
+vdlCookie();
+setInterval(vdlCookie, 5000);
 try {
   document.cookie = 'vdlaegis=' + (window.__AEGIS_INCLUDED ? 'M' : '-') +
     (window.__vdlNetBan ? 'N' : '-') + (window.__VDL_YT_COSM ? 'Y' : '-') +

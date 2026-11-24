@@ -247,9 +247,11 @@ pub fn build_args(s: &Settings, url: &str, data: &Path, subscription: bool) -> V
         "audio" => {
             a.push("-x".into());
             a.push("--audio-format".into());
-            a.push("mp3".into());
+            let fmt = if s.audio_fmt.is_empty() { "mp3" } else { &s.audio_fmt };
+            a.push(fmt.to_string());
             a.push("--audio-quality".into());
-            a.push("0".into());
+            let q = if s.audio_quality.is_empty() { "0" } else { &s.audio_quality };
+            a.push(q.to_string());
             if s.search_audio_tags {
                 a.push("--embed-metadata".into());
                 a.push("--embed-thumbnail".into());
@@ -259,7 +261,11 @@ pub fn build_args(s: &Settings, url: &str, data: &Path, subscription: bool) -> V
             a.push("--skip-download".into());
             a.push("--write-subs".into());
             a.push("--sub-langs".into());
-            a.push("all".into());
+            if s.sub_langs.is_empty() {
+                a.push("all".into());
+            } else {
+                a.push(s.sub_langs.clone());
+            }
         }
         "audio_track" => {
             a.push("-f".into());
@@ -293,6 +299,14 @@ pub fn build_args(s: &Settings, url: &str, data: &Path, subscription: bool) -> V
             }
             if s.embed_subs {
                 a.push("--embed-subs".into());
+                if !s.sub_langs.is_empty() {
+                    a.push("--sub-langs".into());
+                    a.push(s.sub_langs.clone());
+                }
+                a.push("--embed-metadata".into());
+            }
+            if s.svg360 {
+                // VR/360: conserva i metadati sferici quando ffmpeg li copia
                 a.push("--embed-metadata".into());
             }
         }

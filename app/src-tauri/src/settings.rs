@@ -43,8 +43,27 @@ pub struct Settings {
     pub retries: u32,
     // alla chiusura della finestra: nascondi nel vassoio invece di uscire
     pub close_to_tray: bool,
+    // formato audio per il download audio: mp3 | m4a | opus
+    pub audio_fmt: String,
+    // qualita' audio utente: "0" (VBR migliore) | 320K | 192K | 128K
+    pub audio_quality: String,
+    // lingue sottotitoli ("it,en"; vuoto = tutte/di default)
+    pub sub_langs: String,
+    // video VR/360: forza mp4 e incorpora i metadati
+    pub svg360: bool,
+    // controlla aggiornamenti all'avvio
+    pub check_updates: bool,
+    // identita' create con email temporanee (mail.tm)
+    pub temp_accounts: Vec<TempAccount>,
     // posizione scelta dall'utente per yt-dlp (opzionale)
     pub custom_engine: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct TempAccount {
+    pub label: String,
+    pub address: String,
+    pub password: String,
 }
 
 impl Default for Settings {
@@ -74,6 +93,12 @@ impl Default for Settings {
             speed_limit: String::new(),
             retries: 10,
             close_to_tray: false,
+            audio_fmt: "mp3".into(),
+            audio_quality: "0".into(),
+            sub_langs: String::new(),
+            svg360: false,
+            check_updates: true,
+            temp_accounts: Vec::new(),
             subscriptions: Vec::new(),
             poll_minutes: 30,
             custom_engine: String::new(),

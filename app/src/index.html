@@ -121,6 +121,7 @@
         <button data-tab="notifica">Notifica</button>
         <button data-tab="autorizzazione">Autorizzazione</button>
         <button data-tab="sottoscrizioni">Sottoscrizioni</button>
+        <button data-tab="account">Account</button>
       </aside>
       <div class="settings-body">
         <div id="tab-generale" class="tab active">
@@ -158,11 +159,32 @@
           </div>
           <div class="row"><span>Tentativi automatici in caso di errore</span><input type="number" id="setRetries" min="1" max="50" style="width:80px" /></div>
           <div class="row"><span>Alla chiusura, resta nel vassoio di sistema</span><input type="checkbox" id="setTray" /></div>
+          <div class="row"><span>Video VR/360: forza mp4 e conserva i metadati sferici</span><input type="checkbox" id="setVr360" /></div>
+          <div class="row"><span>Lingue sottotitoli (es. it,en; vuoto = tutte)</span><input type="text" id="setSubLangs" placeholder="it,en" style="width:170px" /></div>
+          <div class="row"><span>Formato audio</span>
+            <select id="setAudioFmt">
+              <option value="mp3">MP3</option>
+              <option value="m4a">M4A</option>
+              <option value="opus">Opus</option>
+            </select>
+            <span style="margin-left:16px">Qualita'</span>
+            <select id="setAudioQual">
+              <option value="0">Migliore</option>
+              <option value="320K">320 kbps</option>
+              <option value="192K">192 kbps</option>
+              <option value="128K">128 kbps</option>
+            </select>
+          </div>
         </div>
         <div id="tab-notifica" class="tab">
           <h2>Notifica</h2>
           <div class="row"><span>Mostra una notifica quando il download e' finito</span><input type="checkbox" id="setNotify" /></div>
           <p class="hint">Le notifiche usano quelle di Windows: nessun dato lascia il PC.</p>
+          <div class="row"><span>Controlla aggiornamenti all'avvio</span><input type="checkbox" id="setCheckUpdates" /></div>
+          <div class="row" style="flex-wrap:wrap">
+            <button id="btnUpdate" class="small">Verifica aggiornamenti</button>
+            <p class="hint">Confronta la versione installata con le release GitHub (funziona se il repo e' pubblico).</p>
+          </div>
         </div>
         <div id="tab-autorizzazione" class="tab">
           <h2>Autorizzazione</h2>
@@ -187,6 +209,22 @@
             <input id="setPoll" type="range" min="5" max="180" step="5" />
           </label>
           <ul id="subList" class="sub-list"></ul>
+        </div>
+        <div id="tab-account" class="tab">
+          <h2>Account temporanei</h2>
+          <p class="hint">Crea caselle email usa-e-getta (servizio mail.tm) da usare per registrarti nel browser integrato. Qui ricevi la posta e i link di verifica. Clicca "inbox" su un account per vederne la posta.</p>
+          <div class="row">
+            <input id="tempLabel" type="text" placeholder="nota (es. pinterest - canale rock)" />
+            <button id="tempCreate" class="btn-primary small">Crea email</button>
+          </div>
+          <ul id="tempList" class="sub-list"></ul>
+          <div class="row" style="flex-wrap:wrap">
+            <button id="tempRefresh" class="small">Aggiorna inbox</button>
+            <button id="tempCopy" class="small">Copia indirizzo</button>
+          </div>
+          <ul id="tempInbox" class="sub-list"></ul>
+          <pre id="tempMsg" class="hint" style="white-space:pre-wrap;max-height:200px;overflow:auto"></pre>
+          <div id="tempLinks"></div>
         </div>
         <div class="settings-foot">
           <button id="settingsClose" class="btn-primary">Fatto</button>

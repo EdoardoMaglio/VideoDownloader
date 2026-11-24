@@ -1,6 +1,7 @@
 // Colleghamento di tutto: finestra, comandi, motore, browser, impostazioni.
 mod browser;
 mod engine;
+mod mail;
 mod settings;
 
 use engine::EngineState;
@@ -551,6 +552,11 @@ pub fn run() {
             get_tasks,
             task_control,
             export_browser_cookies,
+            mail::temp_create,
+            mail::temp_remove,
+            mail::temp_refresh,
+            mail::temp_read,
+            mail::check_updates,
             pick_folder,
             import_links,
             export_links,

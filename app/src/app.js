@@ -30,6 +30,30 @@ const I18N = {
     trayRow: "Alla chiusura, resta nel vassoio di sistema",
     cookiesExtracting: "Estrazione cookie in corso...",
     cookiesOk: "Cookie estratti: ",
+    vrRow: "Video VR/360: forza mp4 e conserva i metadati sferici",
+    subLangsRow: "Lingue sottotitoli (es. it,en; vuoto = tutte)",
+    audioFmtRow: "Formato audio",
+    audioQualRow: "Qualita'",
+    updRow: "Controlla aggiornamenti all'avvio (funziona se il repo GitHub e' pubblico)",
+    btnUpdate: "Verifica aggiornamenti",
+    updUpToDate: "Sei aggiornato (v",
+    updFound: "Aggiornamento disponibile: v",
+    updNone: "Nessun aggiornamento trovato (repo privato o offline)",
+    accHint: "Crea caselle email usa-e-getta (mail.tm) da usare per registrarti nel browser integrato. Qui ricevi la posta e i link di verifica.",
+    tempPh: "nota (es. pinterest - canale rock)",
+    tempCreate: "Crea email",
+    tempCreating: "Creazione email temporanea...",
+    tempCreated: "Email creata: ",
+    tempCopy: "Copia indirizzo",
+    tempRefresh: "Aggiorna inbox",
+    tempEmpty: "Nessun account: creane uno qui sopra.",
+    tempInboxSel: "Prima seleziona un account (clicca \"inbox\").",
+    tempInboxOk: "Messaggi: ",
+    noMsgs: "(posta vuota)",
+    tempLoading: "Aggiorno la posta...",
+    tempDelete: "elimina",
+    tempInboxB: "inbox",
+    copied: "Copiato",
     modeVideo: "Video",
     modeAudio: "Audio",
     modeSubs: "Sottotitoli",
@@ -126,6 +150,30 @@ const I18N = {
     trayRow: "Keep in system tray on close",
     cookiesExtracting: "Extracting cookies...",
     cookiesOk: "Cookies extracted: ",
+    vrRow: "VR/360 video: force mp4 and keep spherical metadata",
+    subLangsRow: "Subtitle languages (e.g. it,en; empty = all)",
+    audioFmtRow: "Audio format",
+    audioQualRow: "Quality",
+    updRow: "Check for updates at startup (works if the GitHub repo is public)",
+    btnUpdate: "Check for updates",
+    updUpToDate: "You are up to date (v",
+    updFound: "Update available: v",
+    updNone: "No update found (private repo or offline)",
+    accHint: "Create throwaway mailboxes (mail.tm) to register in the integrated browser. Mail and verification links arrive here.",
+    tempPh: "note (e.g. pinterest - rock channel)",
+    tempCreate: "Create email",
+    tempCreating: "Creating temporary mailbox...",
+    tempCreated: "Mailbox created: ",
+    tempCopy: "Copy address",
+    tempRefresh: "Refresh inbox",
+    tempEmpty: "No account yet: create one above.",
+    tempInboxSel: "Select an account first (click \"inbox\").",
+    tempInboxOk: "Messages: ",
+    noMsgs: "(empty mailbox)",
+    tempLoading: "Refreshing inbox...",
+    tempDelete: "delete",
+    tempInboxB: "inbox",
+    copied: "Copied",
     modeVideo: "Video",
     modeAudio: "Audio",
     modeSubs: "Subtitles",
@@ -314,6 +362,15 @@ function applyI18n() {
   rowText("setSpeed", "speedRow");
   rowText("setRetries", "retriesRow");
   rowText("setTray", "trayRow");
+  rowText("setVr360", "vrRow");
+  rowText("setSubLangs", "subLangsRow");
+  rowText("setCheckUpdates", "updRow");
+  $("btnUpdate").textContent = tr("btnUpdate");
+  hintText("account", "accHint");
+  $("tempLabel").placeholder = tr("tempPh");
+  $("tempCreate").textContent = tr("tempCreate");
+  $("tempCopy").textContent = tr("tempCopy");
+  $("tempRefresh").textContent = tr("tempRefresh");
   hintText("notifica", "hintNotify");
   hintText("autorizzazione", "hintCookies");
   $("cookiesBtn").textContent = tr("cookiesBtn");
@@ -574,6 +631,11 @@ function fillSettings(s) {
   $("setSpeed").value = s.speed_limit || "";
   $("setRetries").value = s.retries || 10;
   $("setTray").checked = !!s.close_to_tray;
+  $("setVr360").checked = !!s.svg360;
+  $("setSubLangs").value = s.sub_langs || "";
+  $("setAudioFmt").value = s.audio_fmt || "mp3";
+  $("setAudioQual").value = s.audio_quality || "0";
+  $("setCheckUpdates").checked = s.check_updates !== false;
   $("setCookies").value = s.cookies_file || "";
   $("setPoll").value = s.poll_minutes;
   $("pollVal").textContent = s.poll_minutes;
@@ -617,6 +679,11 @@ async function saveAllSettings() {
   settings.speed_limit = $("setSpeed").value;
   settings.retries = parseInt($("setRetries").value, 10) || 10;
   settings.close_to_tray = $("setTray").checked;
+  settings.svg360 = $("setVr360").checked;
+  settings.sub_langs = $("setSubLangs").value.trim();
+  settings.audio_fmt = $("setAudioFmt").value;
+  settings.audio_quality = $("setAudioQual").value;
+  settings.check_updates = $("setCheckUpdates").checked;
   settings.poll_minutes = parseInt($("setPoll").value, 10) || 30;
   settings.save_dir = computeSaveDir();
   settings.container = $("formatSel").value;
@@ -641,7 +708,7 @@ async function saveAllSettings() {
 ["setLang","setEngine","setAutoStart","setAutoplay","setConfirmExit",
  "setPreventSleep","setSubdirs","setNumber","setSkipDup","setM3u",
  "setEmbedSubs","setTags","setNotify","setAdblock","setSpeed","setRetries",
- "setTray"].forEach(function (id) {
+ "setTray","setVr360","setSubLangs","setCheckUpdates"].forEach(function (id) {
   $(id).onchange = saveAllSettings;
 });
 $("setConc").oninput = function () { $("concVal").textContent = $("setConc").value; };
@@ -717,6 +784,126 @@ $("exportBtn").onclick = function () {
   invoke("export_links", { links: all });
 };
 
+// ---------- account temporanei + aggiornamenti ----------
+let curTemp = "";
+
+function renderTemps() {
+  const list = $("tempList");
+  list.innerHTML = "";
+  const accs = (settings && settings.temp_accounts) || [];
+  if (!accs.length) {
+    const li = document.createElement("li");
+    li.textContent = tr("tempEmpty");
+    list.appendChild(li);
+  }
+  accs.forEach(function (a) {
+    const li = document.createElement("li");
+    const sp = document.createElement("span");
+    sp.textContent = (a.label ? a.label + "  \u2014  " : "") + a.address;
+    li.appendChild(sp);
+    li.appendChild(btn(tr("tempInboxB"), async function () {
+      curTemp = a.address;
+      await loadInbox();
+    }));
+    li.appendChild(btn(tr("tempCopy"), function () {
+      navigator.clipboard.writeText(a.address);
+      setStatus(tr("copied"));
+    }));
+    li.appendChild(btn(tr("tempDelete"), async function () {
+      await invoke("temp_remove", { address: a.address });
+      if (curTemp === a.address) curTemp = "";
+      settings = await invoke("get_settings");
+      renderTemps();
+    }));
+    list.appendChild(li);
+  });
+}
+
+function renderLinks(text) {
+  const box = $("tempLinks");
+  box.innerHTML = "";
+  const re = /https?:\/\/[^\s<>"']+/g;
+  const found = text.match(re) || [];
+  found.forEach(function (u) {
+    const b = btn(u.length > 60 ? u.slice(0, 60) + "..." : u, function () {
+      navigator.clipboard.writeText(u);
+      setStatus(tr("copied"));
+    });
+    box.appendChild(b);
+  });
+}
+
+async function loadInbox() {
+  if (!curTemp) { setStatus(tr("tempInboxSel")); return; }
+  setStatus(tr("tempLoading"));
+  try {
+    const msgs = await invoke("temp_refresh", { address: curTemp });
+    $("tempMsg").textContent = "";
+    $("tempLinks").innerHTML = "";
+    const list = $("tempInbox");
+    list.innerHTML = "";
+    if (!msgs.length) {
+      const li = document.createElement("li");
+      li.textContent = tr("noMsgs");
+      list.appendChild(li);
+    }
+    msgs.forEach(function (m) {
+      const li = document.createElement("li");
+      li.textContent = (m.seen ? "" : "\u25CF ") + m.subject + "  \u2014  " + m.from;
+      li.onclick = async function () {
+        try {
+          const b = await invoke("temp_read", { address: curTemp, id: m.id });
+          const body = b.text || String(b.html || "").replace(/<[^>]+>/g, " ");
+          $("tempMsg").textContent = body.trim();
+          renderLinks(body);
+        } catch (e) { setStatus(String(e)); }
+      };
+      list.appendChild(li);
+    });
+    setStatus(tr("tempInboxOk") + msgs.length);
+  } catch (e) {
+    setStatus(String(e));
+  }
+}
+
+$("tempCreate").onclick = async function () {
+  setStatus(tr("tempCreating"));
+  try {
+    await invoke("temp_create", { label: $("tempLabel").value.trim() });
+    $("tempLabel").value = "";
+    settings = await invoke("get_settings");
+    renderTemps();
+    setStatus(tr("tempCreated"));
+  } catch (e) {
+    setStatus(String(e));
+  }
+};
+$("tempRefresh").onclick = loadInbox;
+$("tempCopy").onclick = function () {
+  if (!curTemp) { setStatus(tr("tempInboxSel")); return; }
+  navigator.clipboard.writeText(curTemp);
+  setStatus(tr("copied"));
+};
+
+async function doUpdateCheck(manual) {
+  try {
+    const info = await invoke("check_updates");
+    if (info && info.latest) {
+      const lat = String(info.latest).replace(/^v/, "");
+      if (lat !== info.current) {
+        setStatus(tr("updFound") + lat + " \u2014 attuale v" + info.current);
+      } else if (manual) {
+        setStatus(tr("updUpToDate") + info.current + ")");
+      }
+    } else if (manual) {
+      setStatus(tr("updNone"));
+    }
+  } catch (e) {
+    if (manual) setStatus(String(e));
+  }
+}
+$("btnUpdate").onclick = function () { doUpdateCheck(true); };
+
 // ---------- avvio ----------
 async function init() {
   await listen(EVT_TASKS, function (e) {
@@ -752,6 +939,8 @@ async function init() {
   $("autoplay").checked = settings.autoplay;
   $("codecSel").value = settings.codec || "";
   $("fpsSel").value = settings.framerate || "";
+  renderTemps();
+  if (settings.check_updates !== false) doUpdateCheck(false);
 
   services = await invoke("list_services");
   const icons = $("srvIcons");

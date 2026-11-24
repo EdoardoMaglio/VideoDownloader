@@ -312,7 +312,7 @@ function applyI18n() {
   $("exitConfirm").textContent = tr("exitConfirm");
 
   if (!$("statusText").textContent.startsWith(tr("statusActive"))) {
-    $("statusText").textContent = tr("statusReady");
+    setStatus("");
   }
   } catch (e) {
     // mai bloccare l'avvio della UI per un problema di traduzione
@@ -328,6 +328,14 @@ function openFolder(file) {
   }
 }
 
+function setStatus(msg) {
+  const bar = document.getElementById("statusBar");
+  const el = document.getElementById("statusText");
+  if (!bar || !el) return;
+  el.textContent = msg || "";
+  bar.classList.toggle("show", !!msg);
+}
+
 // ---------- coda ----------
 function renderTasks() {
   const list = $("taskList");
@@ -336,9 +344,9 @@ function renderTasks() {
   const badge = $("badge");
   badge.hidden = active === 0;
   badge.textContent = active;
-  $("statusText").textContent = active
+  setStatus(active
     ? tr("statusActive") + active + tr("statusActiveSuffix")
-    : tr("statusReady");
+    : "");
 
   for (const t of tasks) {
     const el = document.createElement("div");
@@ -440,13 +448,13 @@ $("pasteBtn").onclick = async function () {
     if (!urls.length) return;
     if (settings.autoplay) {
       await invoke("add_urls", { urls: urls });
-      $("statusText").textContent = tr("pasteAuto");
+      setStatus(tr("pasteAuto"));
     } else {
       $("links").value = ($("links").value ? $("links").value.trimEnd() + "\n" : "") + urls.join("\n");
-      $("statusText").textContent = tr("pasteHint");
+      setStatus(tr("pasteHint"));
     }
   } catch (e) {
-    $("statusText").textContent = tr("clipboardErr");
+    setStatus(tr("clipboardErr"));
   }
 };
 
@@ -586,7 +594,7 @@ async function saveAllSettings() {
     if (document.body.classList.contains("browser-open")) {
       markBrowser(false);
       invoke("browser_toggle", { open: false });
-      $("statusText").textContent = tr("adblockHint");
+      setStatus(tr("adblockHint"));
     }
   }
   $("modeSel").value = settings.download_mode;
@@ -652,7 +660,7 @@ $("importBtn").onclick = async function () {
   if (urls && urls.length) {
     $("links").value =
       ($("links").value ? $("links").value.trimEnd() + "\n" : "") + urls.join("\n");
-    $("statusText").textContent = tr("importedPrefix") + urls.length + tr("importedSuffix");
+    setStatus(tr("importedPrefix") + urls.length + tr("importedSuffix"));
   }
 };
 $("exportBtn").onclick = function () {

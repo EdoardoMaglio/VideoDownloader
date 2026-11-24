@@ -221,6 +221,14 @@ fn ui_busy(app: tauri::AppHandle) -> bool {
 }
 
 pub fn run() {
+    // Blocco di rete dei domini pubblicitari a livello WebView2 (Chromium
+    // host-resolver-rules): complementa gli hook JS di AegisBlock e copre
+    // anche script/iframe/img che il JS non puo' fermare. Va impostato
+    // PRIMA della creazione di qualunque webview.
+    std::env::set_var(
+        "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+        "--host-resolver-rules=MAP *.doubleclick.net 127.0.0.1,MAP doubleclick.net 127.0.0.1,MAP *.googlesyndication.com 127.0.0.1,MAP googlesyndication.com 127.0.0.1,MAP *.googletagservices.com 127.0.0.1,MAP *.googleadservices.com 127.0.0.1,MAP *.2mdn.net 127.0.0.1,MAP *.ad.youtube.com 127.0.0.1,MAP *.ads.youtube.com 127.0.0.1,MAP *.adservice.google.com 127.0.0.1,MAP *.adservice.google.it 127.0.0.1,MAP *.an.facebook.com 127.0.0.1",
+    );
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())

@@ -23,7 +23,14 @@
     ytd-ad-slot-renderer, #player-ads, ytd-banner-promo-renderer,
     .ytp-ad-player-overlay, .ytp-ad-overlay-container, .iv-promo,
     ytd-merch-shelf-renderer, ytd-engagement-panel-title-header-renderer[target="ads"],
-    .ytd-mealbar-promo-renderer, ytm-promoted-video-renderer
+    .ytd-mealbar-promo-renderer, ytm-promoted-video-renderer,
+    ytd-video-masthead-ad-v3-renderer, ytd-carousel-ad-renderer,
+    ytd-action-companion-ad-renderer, ytd-primetime-promo-renderer,
+    ytm-companion-slot, ytd-statement-banner-renderer,
+    ytd-inline-survey-renderer, ytd-ads-engagement-panel-renderer,
+    ytd-brand-video-shelf-renderer, yt-mealbar-promo-renderer,
+    ytd-player-legacy-desktop-watch-ads-renderer,
+    ytd-rich-shelf-renderer[is-brand], ytd-inline-survey-interstitial-renderer
     { display: none !important; }
   `;
 

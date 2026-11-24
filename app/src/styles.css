@@ -214,6 +214,9 @@ body.browser-strip-visible .browser-strip { display: flex; }
 }
 .srv .dot { width: 12px; height: 12px; border-radius: 50%; }
 
+/* barra di stato: visibile solo quando ha un messaggio da mostrare */
+.statusbar { display: none !important; }
+.statusbar.show { display: flex !important; }
 .statusbar {
   padding: 6px 14px;
   background: var(--panel);

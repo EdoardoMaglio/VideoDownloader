@@ -351,6 +351,23 @@ pub const ADBLOCK_MAIN: &str = include_str!("./adblock/main-world.js");
 pub const ADBLOCK_NET: &str = include_str!("./adblock/netban.js");
 pub const ADBLOCK_YT: &str = include_str!("./adblock/youtube.js");
 
+// ping diagnostico: ogni pagina riferisce dopo 5s quali hook sono attivi
+pub const AEGIS_PING: &str = r#"
+setTimeout(function () {
+  try {
+    var r = window.__AEGIS_DEBUG || {};
+    var m = 'YT=' + (location.hostname.indexOf('youtube') !== -1 ? 1 : 0) +
+      ',MAIN=' + (window.__AEGIS_INCLUDED ? 1 : 0) +
+      ',NET=' + (window.__vdlNetBan ? 1 : 0) +
+      ',COSM=' + (window.__VDL_YT_COSM ? 1 : 0) +
+      ',FH=' + (r.fetchHook ? 1 : 0) +
+      ',ST=' + (r.stripped || 0);
+    new Image().src = 'https://vdl.localhost/ajs?r=' + encodeURIComponent(m) +
+      '&u=' + encodeURIComponent(location.hostname + location.pathname.slice(0, 60));
+  } catch (e) {}
+}, 5000);
+"#;
+
 pub fn init_script_for(app: &AppHandle) -> String {
     let st = app.state::<crate::settings::SettingsHolder>();
     let adblock = st.0.lock().unwrap().adblock;
@@ -362,6 +379,24 @@ pub fn init_script_for(app: &AppHandle) -> String {
         s.push_str(ADBLOCK_NET);
         s.push('\n');
         s.push_str(ADBLOCK_YT);
+        s.push('\n');
+        s.push_str(AEGIS_PING);
     }
     s
+}
+
+// log di telemetria aegis (sempre attivo, un file di poche righe)
+pub fn ping_log(msg: &str) {
+    use std::io::Write;
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("C:/Users/user/VideoDownloader/app/aegis-ping.log")
+    {
+        let _ = writeln!(f, "[{ts}] {msg}");
+    }
 }

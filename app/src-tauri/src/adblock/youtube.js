@@ -91,18 +91,22 @@
     }
   });
 
-  // retry periodico: il pulsante skip diventa cliccabile solo dopo N secondi
-  // e non sempre genera una mutation del subtree osservato
+  // retry periodico agg: piu' frequente, il pulsante skip diventa cliccabile
+  // solo dopo N secondi e non sempre genera una mutation osservata
   setInterval(() => {
     const player = document.querySelector('.html5-video-player');
     if (!player) return;
+    tryClickSkip();
     if (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting')) {
-      tryClickSkip();
       accelerateWhileAd();
     } else {
       restoreAfterAd();
     }
-  }, 400);
+  }, 250);
+
+  // primo tentativo immediato appena il DOM e' pronto
+  setTimeout(tryClickSkip, 300);
+  setTimeout(tryClickSkip, 1200);
 
   injectStyle(STATIC_HIDE_CSS);
   playerWatcher.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });

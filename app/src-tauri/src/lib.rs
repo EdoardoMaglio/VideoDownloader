@@ -252,6 +252,11 @@ pub fn run() {
                 browser::toggle(app, false);
                 return okresp("<!doctype html><html><body>chiuso</body></html>".into());
             }
+            // telemetria aegis: quali hook hanno girato nella pagina
+            if uri.contains("/ajs") {
+                browser::ping_log(&uri);
+                return okresp("ok".into());
+            }
             let query = uri.split('?').nth(1).unwrap_or("");
             let mut got_url = String::new();
             let mut got_title = String::new();

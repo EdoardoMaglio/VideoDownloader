@@ -197,8 +197,25 @@ pub fn ensure_webview(app: &AppHandle, start_url: &str) -> Result<(), String> {
     let url: tauri::Url = start_url
         .parse()
         .map_err(|e| format!("url non valido: {}", e))?;
-    let builder = tauri::webview::WebviewBuilder::new(BROWSER_LABEL, WebviewUrl::External(url))
-        .initialization_script(init_script_for(app));
+    let builder = tauri::webview::WebviewBuilder::new(BROWSER_LABEL, WebviewUrl::External(url));
+    // NB: in questo setup l'initialization_script NON viene eseguito dalle
+    // pagine della webview figlia (verificato con self-test + telemetria),
+    // quindi lo stesso blob viene iniettato via eval() a ogni caricamento
+    // pagina (Started e Finished). Tutti gli script hanno guardie
+    // di idempotenza (window.__flag), quindi doppie iniezioni sono innocue.
+    let blob = init_script_for(app);
+    let blob_for_load = blob.clone();
+    let builder = builder.on_page_load(move |wv, ev| {
+        let ev_name = match ev.event() {
+            tauri::webview::PageLoadEvent::Started => "started",
+            tauri::webview::PageLoadEvent::Finished => "finished",
+        };
+        let url = wv.url().map(|u| u.to_string()).unwrap_or_default();
+        dlog("page_load fired");
+        dlog(&format!("page_load event={} url={}", ev_name, url));
+        let _ = wv.eval(&blob_for_load);
+    });
+    let builder = builder.initialization_script(blob);
 
     let scale = win.scale_factor().unwrap_or(1.0);
     let physical = win.inner_size().map_err(|e| e.to_string())?;
@@ -340,7 +357,15 @@ pub const VDL_SCRIPT: &str = r#"
     window.location.href = 'https://vdl.localhost/add?u=' + encodeURIComponent(u) + '&t=' + encodeURIComponent(t);
   }
   install();
-  new MutationObserver(install).observe(document.documentElement, { childList: true, subtree: true });
+  // l'observer puo' girare prima che documentElement esista (inizione via
+  // eval a navigazione in corso): riprova finche' il documento non c'e'
+  function vdlObserve() {
+    try {
+      new MutationObserver(install).observe(document.documentElement, { childList: true, subtree: true });
+    } catch (e) { setTimeout(vdlObserve, 100); }
+  }
+  vdlObserve();
+  document.addEventListener('DOMContentLoaded', install);
 })();
 "#;
 
@@ -351,21 +376,36 @@ pub const ADBLOCK_MAIN: &str = include_str!("./adblock/main-world.js");
 pub const ADBLOCK_NET: &str = include_str!("./adblock/netban.js");
 pub const ADBLOCK_YT: &str = include_str!("./adblock/youtube.js");
 
-// ping diagnostico: ogni pagina riferisce dopo 5s quali hook sono attivi
+// probe: conferma che il protocollo vdl:// risponde dalla pagina; se non
+// risponde nasconde i pulsanti iniettati che dipendono da esso
 pub const AEGIS_PING: &str = r#"
-setTimeout(function () {
+try {
+  document.cookie = 'vdlaegis=' + (window.__AEGIS_INCLUDED ? 'M' : '-') +
+    (window.__vdlNetBan ? 'N' : '-') + (window.__VDL_YT_COSM ? 'Y' : '-') +
+    '; path=/; max-age=300';
+} catch (e) {}
+function vdlRep(m) {
   try {
-    var r = window.__AEGIS_DEBUG || {};
-    var m = 'YT=' + (location.hostname.indexOf('youtube') !== -1 ? 1 : 0) +
-      ',MAIN=' + (window.__AEGIS_INCLUDED ? 1 : 0) +
-      ',NET=' + (window.__vdlNetBan ? 1 : 0) +
-      ',COSM=' + (window.__VDL_YT_COSM ? 1 : 0) +
-      ',FH=' + (r.fetchHook ? 1 : 0) +
-      ',ST=' + (r.stripped || 0);
     new Image().src = 'https://vdl.localhost/ajs?r=' + encodeURIComponent(m) +
       '&u=' + encodeURIComponent(location.hostname + location.pathname.slice(0, 60));
   } catch (e) {}
-}, 5000);
+}
+setTimeout(function () {
+  var r = window.__AEGIS_DEBUG || {};
+  vdlRep('YT=' + (location.hostname.indexOf('youtube') !== -1 ? 1 : 0) +
+    ',MAIN=' + (window.__AEGIS_INCLUDED ? 1 : 0) +
+    ',NET=' + (window.__vdlNetBan ? 1 : 0) +
+    ',COSM=' + (window.__VDL_YT_COSM ? 1 : 0) +
+    ',FH=' + (r.fetchHook ? 1 : 0) +
+    ',ST=' + (r.stripped || 0));
+  fetch('https://vdl.localhost/ajs?r=ALIVE&u=' + encodeURIComponent(location.hostname))
+    .catch(function () {
+      var b = document.getElementById('vdl-grab');
+      if (b) b.style.display = 'none';
+      var x = document.getElementById('vdl-close');
+      if (x) x.style.display = 'none';
+    });
+}, 4000);
 "#;
 
 pub fn init_script_for(app: &AppHandle) -> String {

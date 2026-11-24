@@ -302,18 +302,48 @@ pub fn run() {
                 std::thread::spawn(move || {
                     std::thread::sleep(Duration::from_secs(4));
                     browser::dlog("SELFTEST: begin, opening browser");
+                    // 1) probe diretto del protocollo handler
+                    if let Err(e) = browser::navigate(
+                        &h,
+                        "https://vdl.localhost/ajs?r=SELFTEST&u=direct",
+                    ) {
+                        browser::dlog(&format!("SELFTEST: navigate err {e}"));
+                    }
+                    std::thread::sleep(Duration::from_secs(3));
+                    // 2) pagina reale: il ping arrivera' dopo 5s dal load
                     if let Err(e) = browser::navigate(&h, "https://example.com") {
                         browser::dlog(&format!("SELFTEST: navigate err {e}"));
                     }
-                    std::thread::sleep(Duration::from_secs(4));
+                    std::thread::sleep(Duration::from_secs(9));
+                    if let Some(wv) = h.get_webview(browser::BROWSER_LABEL) {
+                        for probe in [
+                            "https://example.com/",
+                            "https://www.youtube.com/",
+                            "https://vdl.localhost/",
+                        ] {
+                            match wv
+                                .cookies_for_url(probe.parse().unwrap())
+                            {
+                                Ok(cs) => {
+                                    let vals: Vec<String> = cs
+                                        .iter()
+                                        .map(|c| format!("{}={}", c.name(), c.value()))
+                                        .collect();
+                                    browser::dlog(&format!(
+                                        "SELFTEST: cookies[{probe}] = {:?}",
+                                        vals
+                                    ));
+                                }
+                                Err(e) => {
+                                    browser::dlog(&format!(
+                                        "SELFTEST: cookies[{probe}] err {e}"
+                                    ));
+                                }
+                            }
+                        }
+                    }
                     browser::dlog(&format!(
-                        "SELFTEST: after open, wv_exists={}",
-                        h.get_webview(browser::BROWSER_LABEL).is_some()
-                    ));
-                    browser::toggle(&h, false);
-                    std::thread::sleep(Duration::from_secs(3));
-                    browser::dlog(&format!(
-                        "SELFTEST: after close, wv_exists={}",
+                        "SELFTEST: done, wv_exists={}",
                         h.get_webview(browser::BROWSER_LABEL).is_some()
                     ));
                 });

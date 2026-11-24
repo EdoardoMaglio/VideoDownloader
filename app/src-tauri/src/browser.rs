@@ -198,7 +198,7 @@ pub fn ensure_webview(app: &AppHandle, start_url: &str) -> Result<(), String> {
         .parse()
         .map_err(|e| format!("url non valido: {}", e))?;
     let builder = tauri::webview::WebviewBuilder::new(BROWSER_LABEL, WebviewUrl::External(url))
-        .initialization_script(INIT_SCRIPT);
+        .initialization_script(init_script_for(app));
 
     let scale = win.scale_factor().unwrap_or(1.0);
     let physical = win.inner_size().map_err(|e| e.to_string())?;
@@ -300,7 +300,8 @@ pub fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
-pub const INIT_SCRIPT: &str = r#"
+// script base dell'app (pulsanti Scarica/Chiudi iniettati nelle pagine)
+pub const VDL_SCRIPT: &str = r#"
 (function () {
   if (window.__vdlInstalled) return;
   window.__vdlInstalled = true;
@@ -342,3 +343,25 @@ pub const INIT_SCRIPT: &str = r#"
   new MutationObserver(install).observe(document.documentElement, { childList: true, subtree: true });
 })();
 "#;
+
+// ============ integrazione AegisBlock (adblock personale) ============
+// WebView2 non supporta le estensioni Chrome: i componenti dell'estensione
+// youtube-adblock vengono iniettati come script di inizializzazione.
+pub const ADBLOCK_MAIN: &str = include_str!("./adblock/main-world.js");
+pub const ADBLOCK_NET: &str = include_str!("./adblock/netban.js");
+pub const ADBLOCK_YT: &str = include_str!("./adblock/youtube.js");
+
+pub fn init_script_for(app: &AppHandle) -> String {
+    let st = app.state::<crate::settings::SettingsHolder>();
+    let adblock = st.0.lock().unwrap().adblock;
+    let mut s = VDL_SCRIPT.to_string();
+    if adblock {
+        // JSON-prune di YouTube + ban di rete (fetch/XHR/beacon) + cosmetici/skipper
+        s.push_str(ADBLOCK_MAIN);
+        s.push('\n');
+        s.push_str(ADBLOCK_NET);
+        s.push('\n');
+        s.push_str(ADBLOCK_YT);
+    }
+    s
+}

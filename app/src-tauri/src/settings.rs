@@ -1,5 +1,9 @@
 use serde::{Deserialize, Serialize};
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Settings {
@@ -30,6 +34,9 @@ pub struct Settings {
     pub cookies_file: String,
     pub subscriptions: Vec<String>,
     pub poll_minutes: u64,
+    // AdrianBlock integrato nel browser (porting di AegisBlock)
+    #[serde(default = "default_true")]
+    pub adblock: bool,
     // posizione scelta dall'utente per yt-dlp (opzionale)
     pub custom_engine: String,
 }
@@ -57,6 +64,7 @@ impl Default for Settings {
             confirm_exit: true,
             start_with_system: false,
             cookies_file: String::new(),
+            adblock: true,
             subscriptions: Vec::new(),
             poll_minutes: 30,
             custom_engine: String::new(),

@@ -66,6 +66,8 @@ const I18N = {
     tabAutorizzazione: "Autorizzazione",
     tabSottoscrizioni: "Sottoscrizioni",
     langLabel: "Lingua",
+    adblockRow: "Blocca la pubblicita' nel browser (AegisBlock)",
+    adblockHint: "AdBlock aggiornato: riapri il browser per applicarlo.",
     engineRow: "Motore yt-dlp personalizzato (percorso, vuoto = auto)",
     withSystem: "Avvia con il sistema",
     autoPaste: "Scarica automaticamente i link incollati",
@@ -152,6 +154,8 @@ const I18N = {
     tabAutorizzazione: "Authorization",
     tabSottoscrizioni: "Subscriptions",
     langLabel: "Language",
+    adblockRow: "Block ads in the browser (AegisBlock)",
+    adblockHint: "AdBlock updated: reopen the browser to apply it.",
     engineRow: "Custom yt-dlp engine (path, empty = auto)",
     withSystem: "Start with the system",
     autoPaste: "Download pasted links automatically",
@@ -274,6 +278,7 @@ function applyI18n() {
     }
   });
   labelText("setLang", "langLabel");
+  if ($("adblockLabel")) $("adblockLabel").textContent = tr("adblockRow");
   rowText("setEngine", "engineRow");
   rowText("setAutoStart", "withSystem");
   rowText("setAutoplay", "autoPaste");
@@ -529,6 +534,7 @@ function fillSettings(s) {
   $("setEmbedSubs").checked = s.embed_subs;
   $("setTags").checked = s.search_audio_tags;
   $("setNotify").checked = s.notify_on_complete;
+  $("setAdblock").checked = s.adblock !== false;
   $("setCookies").value = s.cookies_file || "";
   $("setPoll").value = s.poll_minutes;
   $("pollVal").textContent = s.poll_minutes;
@@ -553,6 +559,8 @@ function renderSubs(subs) {
 }
 
 async function saveAllSettings() {
+  const adblockBefore = settings.adblock !== false;
+  const adblockAfter = $("setAdblock").checked;
   settings.language = $("setLang").value;
   settings.custom_engine = $("setEngine").value.trim();
   settings.start_with_system = $("setAutoStart").checked;
@@ -571,6 +579,16 @@ async function saveAllSettings() {
   settings.save_dir = computeSaveDir();
   settings.container = $("formatSel").value;
   settings = await invoke("save_settings", { settings: settings });
+  // l'adblock viene iniettato alla creazione della webview del browser:
+  // se e' cambiato, chiudi il browser cosi' al prossimo utilizzo riparte
+  // con l'impostazione aggiornata
+  if (adblockBefore !== adblockAfter) {
+    if (document.body.classList.contains("browser-open")) {
+      markBrowser(false);
+      invoke("browser_toggle", { open: false });
+      $("statusText").textContent = tr("adblockHint");
+    }
+  }
   $("modeSel").value = settings.download_mode;
   $("qualitySel").value = settings.quality;
   $("formatSel").value = settings.container || "auto";
@@ -580,7 +598,7 @@ async function saveAllSettings() {
 
 ["setLang","setEngine","setAutoStart","setAutoplay","setConfirmExit",
  "setPreventSleep","setSubdirs","setNumber","setSkipDup","setM3u",
- "setEmbedSubs","setTags","setNotify"].forEach(function (id) {
+ "setEmbedSubs","setTags","setNotify","setAdblock"].forEach(function (id) {
   $(id).onchange = saveAllSettings;
 });
 $("setConc").oninput = function () { $("concVal").textContent = $("setConc").value; };

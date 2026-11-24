@@ -305,6 +305,16 @@ pub fn build_args(s: &Settings, url: &str, data: &Path, subscription: bool) -> V
                 .to_string(),
         );
     }
+    if !s.speed_limit.is_empty() {
+        a.push("--limit-rate".into());
+        a.push(s.speed_limit.clone());
+    }
+    if s.retries > 0 {
+        a.push("--retries".into());
+        a.push(s.retries.to_string());
+        a.push("--fragment-retries".into());
+        a.push(s.retries.to_string());
+    }
     if !s.cookies_file.is_empty() && Path::new(&s.cookies_file).is_file() {
         a.push("--cookies".into());
         a.push(s.cookies_file.clone());

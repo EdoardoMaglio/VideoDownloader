@@ -67,6 +67,62 @@ fn task_control(app: tauri::AppHandle, id: u64, action: String) -> bool {
     engine::control(&app, id, &action)
 }
 
+// Estrae i cookie del browser integrato (YouTube) in un file cookies.txt
+// formato Netscape e lo imposta come file cookie per yt-dlp.
+#[tauri::command]
+async fn export_browser_cookies(app: tauri::AppHandle) -> Result<String, String> {
+    use tauri::Manager;
+    let wv = app
+        .get_webview(browser::BROWSER_LABEL)
+        .ok_or("Apri prima il browser integrato (barra in alto).")?;
+    let u: tauri::Url = "https://www.youtube.com/".parse().unwrap();
+    let mut cs = wv
+        .cookies_for_url(u)
+        .map_err(|e| format!("lettura cookie fallita: {e}"))?;
+    cs.retain(|c| !c.value().is_empty());
+    if cs.is_empty() {
+        return Err("Nessun cookie di YouTube trovato: naviga su YouTube nel browser integrato (ed eventualmente accedi), poi riprova.".into());
+    }
+    let mut out = String::from("# Netscape HTTP Cookie File\n# generato da VideoDownloader\n");
+    for c in cs {
+        let domain = c
+            .domain()
+            .map(|d| {
+                if d.starts_with('.') {
+                    d.to_string()
+                } else {
+                    format!(".{d}")
+                }
+            })
+            .unwrap_or_else(|| ".youtube.com".into());
+        let include_sub = if domain.starts_with('.') { "TRUE" } else { "FALSE" };
+        let secure = if c.secure().unwrap_or(false) { "TRUE" } else { "FALSE" };
+        out.push_str(&format!(
+            "{}\t{}\t{}\t{}\t2145916800\t{}\t{}\n",
+            domain,
+            include_sub,
+            c.path().unwrap_or("/"),
+            secure,
+            c.name(),
+            c.value()
+        ));
+    }
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?;
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("cookies.txt");
+    std::fs::write(&path, &out).map_err(|e| format!("scrittura fallita: {e}"))?;
+    {
+        let st = app.state::<SettingsHolder>();
+        let mut s = st.0.lock().unwrap();
+        s.cookies_file = path.to_string_lossy().to_string();
+        settings::store_settings(&app, &s);
+    }
+    Ok(path.to_string_lossy().to_string())
+}
+
 #[tauri::command]
 fn pick_folder(app: tauri::AppHandle) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
@@ -388,6 +444,48 @@ pub fn run() {
                 });
             }
 
+            // === icona nel vassoio di sistema ===
+            {
+                let show_i = tauri::menu::MenuItem::with_id(
+                    app.handle(),
+                    "show",
+                    "Mostra VideoDownloader",
+                    true,
+                    None::<&str>,
+                )?;
+                let quit_i = tauri::menu::MenuItem::with_id(
+                    app.handle(),
+                    "quit",
+                    "Esci",
+                    true,
+                    None::<&str>,
+                )?;
+                let menu =
+                    tauri::menu::Menu::with_items(app.handle(), &[&show_i, &quit_i])?;
+                let _ = tauri::tray::TrayIconBuilder::with_id("vd-tray")
+                    .icon(app.default_window_icon().unwrap().clone())
+                    .tooltip("VideoDownloader")
+                    .menu(&menu)
+                    .on_menu_event(move |app, ev| match ev.id.as_ref() {
+                        "show" => {
+                            let h = app.clone();
+                            let hw = h.clone();
+                            let _ = h.run_on_main_thread(move || {
+                                if let Some(w) = hw.get_window("main") {
+                                    let _ = w.show();
+                                    let _ = w.set_focus();
+                                }
+                            });
+                        }
+                        "quit" => {
+                            engine::kill_all(app);
+                            app.exit(0);
+                        }
+                        _ => {}
+                    })
+                    .build(app.handle())?;
+            }
+
             // layout della finestra: la webview ui occupa tutto, il browser si
             // sovrappone in basso quando aperto
             let win = handle.get_webview_window("main").unwrap();
@@ -410,18 +508,36 @@ pub fn run() {
                     browser::layout(&handle);
                 }
                 tauri::WindowEvent::CloseRequested { api, .. } => {
-                    let busy = handle.state::<EngineState>().busy.load(Ordering::SeqCst);
-                    let confirm = handle
+                    // chiudi-nel-vassoio: nascondi la finestra invece di uscire
+                    let close_tray = handle
                         .state::<SettingsHolder>()
                         .0
                         .lock()
                         .unwrap()
-                        .confirm_exit;
-                    if busy && confirm {
+                        .close_to_tray;
+                    if close_tray {
                         api.prevent_close();
-                        let _ = handle.emit("ui://confirm-exit", ());
+                        let h2 = handle.clone();
+                        let hw = h2.clone();
+                        let _ = h2.run_on_main_thread(move || {
+                            if let Some(w) = hw.get_window("main") {
+                                let _ = w.hide();
+                            }
+                        });
                     } else {
-                        engine::kill_all(&handle);
+                        let busy = handle.state::<EngineState>().busy.load(Ordering::SeqCst);
+                        let confirm = handle
+                            .state::<SettingsHolder>()
+                            .0
+                            .lock()
+                            .unwrap()
+                            .confirm_exit;
+                        if busy && confirm {
+                            api.prevent_close();
+                            let _ = handle.emit("ui://confirm-exit", ());
+                        } else {
+                            engine::kill_all(&handle);
+                        }
                     }
                 }
                 _ => {}
@@ -434,6 +550,7 @@ pub fn run() {
             add_urls,
             get_tasks,
             task_control,
+            export_browser_cookies,
             pick_folder,
             import_links,
             export_links,

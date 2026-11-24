@@ -45,6 +45,19 @@
         <option value="mov">MOV</option>
         <option value="avi">AVI</option>
       </select>
+      <span id="tbLbCd" class="tb-label">Codec</span>
+      <select id="codecSel">
+        <option value="">Auto</option>
+        <option value="h264">H.264</option>
+        <option value="vp9">VP9</option>
+        <option value="av1">AV1</option>
+      </select>
+      <span id="tbLbFps" class="tb-label">FPS</span>
+      <select id="fpsSel">
+        <option value="">Auto</option>
+        <option value="30">30</option>
+        <option value="60">60</option>
+      </select>
       <span id="tbLbSave" class="tb-label">Salva in</span>
       <select id="saveSel">
         <option value="videos">Videos</option>
@@ -134,6 +147,17 @@
           <div class="row"><span>Genera file .m3u per le playlist</span><input type="checkbox" id="setM3u" /></div>
           <div class="row"><span>Incorpora sottotitoli nel video se possibili</span><input type="checkbox" id="setEmbedSubs" /></div>
           <div class="row"><span>Cerca tag audio in base al titolo</span><input type="checkbox" id="setTags" /></div>
+          <div class="row"><span>Limite di velocita' dei download</span>
+            <select id="setSpeed">
+              <option value="">Illimitata</option>
+              <option value="512K">512 KB/s</option>
+              <option value="1M">1 MB/s</option>
+              <option value="5M">5 MB/s</option>
+              <option value="10M">10 MB/s</option>
+            </select>
+          </div>
+          <div class="row"><span>Tentativi automatici in caso di errore</span><input type="number" id="setRetries" min="1" max="50" style="width:80px" /></div>
+          <div class="row"><span>Alla chiusura, resta nel vassoio di sistema</span><input type="checkbox" id="setTray" /></div>
         </div>
         <div id="tab-notifica" class="tab">
           <h2>Notifica</h2>
@@ -146,6 +170,10 @@
           <div class="row">
             <input id="setCookies" type="text" readonly placeholder="nessun file selezionato" />
             <button id="cookiesBtn">Scegli cookies.txt</button>
+          </div>
+          <div class="row" style="flex-wrap:wrap">
+            <button id="btnCookiesExtract" class="btn-primary small">Estrai i cookie di YouTube dal browser integrato</button>
+            <p class="hint">1) apri il browser integrato (barra in alto) 2) naviga su YouTube ed esegui l'accesso 3) clicca qui: l'app crea cookies.txt e lo usa per i download con accesso richiesto.</p>
           </div>
         </div>
         <div id="tab-sottoscrizioni" class="tab">

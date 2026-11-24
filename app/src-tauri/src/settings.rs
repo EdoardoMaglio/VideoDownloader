@@ -34,9 +34,15 @@ pub struct Settings {
     pub cookies_file: String,
     pub subscriptions: Vec<String>,
     pub poll_minutes: u64,
-    // AdrianBlock integrato nel browser (porting di AegisBlock)
+    // adblock integrato nel browser (porting di AegisBlock)
     #[serde(default = "default_true")]
     pub adblock: bool,
+    // limite di velocita' ("" = illimitata; es. 512K, 1M, 5M)
+    pub speed_limit: String,
+    // tentativi automatici yt-dlp per singolo download
+    pub retries: u32,
+    // alla chiusura della finestra: nascondi nel vassoio invece di uscire
+    pub close_to_tray: bool,
     // posizione scelta dall'utente per yt-dlp (opzionale)
     pub custom_engine: String,
 }
@@ -65,6 +71,9 @@ impl Default for Settings {
             start_with_system: false,
             cookies_file: String::new(),
             adblock: true,
+            speed_limit: String::new(),
+            retries: 10,
+            close_to_tray: false,
             subscriptions: Vec::new(),
             poll_minutes: 30,
             custom_engine: String::new(),

@@ -22,6 +22,14 @@ const I18N = {
     qualityLabel: "Qualità",
     formatLabel: "Formato",
     saveLabel: "Salva in",
+    codecLabel: "Codec",
+    fpsLabel: "FPS",
+    retry: "Riprova",
+    speedRow: "Limite di velocita' dei download",
+    retriesRow: "Tentativi automatici in caso di errore",
+    trayRow: "Alla chiusura, resta nel vassoio di sistema",
+    cookiesExtracting: "Estrazione cookie in corso...",
+    cookiesOk: "Cookie estratti: ",
     modeVideo: "Video",
     modeAudio: "Audio",
     modeSubs: "Sottotitoli",
@@ -110,6 +118,14 @@ const I18N = {
     qualityLabel: "Quality",
     formatLabel: "Format",
     saveLabel: "Save to",
+    codecLabel: "Codec",
+    fpsLabel: "FPS",
+    retry: "Retry",
+    speedRow: "Download speed limit",
+    retriesRow: "Automatic retries on error",
+    trayRow: "Keep in system tray on close",
+    cookiesExtracting: "Extracting cookies...",
+    cookiesOk: "Cookies extracted: ",
     modeVideo: "Video",
     modeAudio: "Audio",
     modeSubs: "Subtitles",
@@ -245,6 +261,8 @@ function applyI18n() {
   $("tbLbDl").textContent = tr("dlLabel");
   $("tbLbQ").textContent = tr("qualityLabel");
   $("tbLbFmt").textContent = tr("formatLabel");
+  $("tbLbCd").textContent = tr("codecLabel");
+  $("tbLbFps").textContent = tr("fpsLabel");
   $("tbLbSave").textContent = tr("saveLabel");
   setOption("modeSel", "video", "modeVideo");
   setOption("modeSel", "audio", "modeAudio");
@@ -293,6 +311,9 @@ function applyI18n() {
   rowText("setEmbedSubs", "embedSubs");
   rowText("setTags", "tags");
   rowText("setNotify", "notifyRow");
+  rowText("setSpeed", "speedRow");
+  rowText("setRetries", "retriesRow");
+  rowText("setTray", "trayRow");
   hintText("notifica", "hintNotify");
   hintText("autorizzazione", "hintCookies");
   $("cookiesBtn").textContent = tr("cookiesBtn");
@@ -381,6 +402,9 @@ function renderTasks() {
       act.appendChild(btn(tr("openFolder"), () => openFolder(t.file)));
       act.appendChild(btn(tr("remove"), () => invoke("task_control", { id: t.id, action: "rimuovi" })));
     } else {
+      if (t.status === "errore" || t.status === "annullato") {
+        act.appendChild(btn(tr("retry"), () => invoke("add_urls", { urls: [t.url] })));
+      }
       act.appendChild(btn(tr("remove"), () => invoke("task_control", { id: t.id, action: "rimuovi" })));
     }
     list.appendChild(el);
@@ -431,6 +455,8 @@ function saveUiSettings() {
   settings.download_mode = $("modeSel").value;
   settings.quality = $("qualitySel").value;
   settings.container = $("formatSel").value;
+  settings.codec = $("codecSel").value;
+  settings.framerate = $("fpsSel").value;
   settings.autoplay = $("autoplay").checked;
   settings.save_dir = computeSaveDir();
   invoke("save_settings", { settings: settings });
@@ -461,6 +487,8 @@ $("pasteBtn").onclick = async function () {
 $("modeSel").onchange = saveUiSettings;
 $("qualitySel").onchange = saveUiSettings;
 $("formatSel").onchange = saveUiSettings;
+$("codecSel").onchange = saveUiSettings;
+$("fpsSel").onchange = saveUiSettings;
 $("autoplay").onchange = saveUiSettings;
 
 $("saveSel").onchange = async function () {
@@ -543,6 +571,9 @@ function fillSettings(s) {
   $("setTags").checked = s.search_audio_tags;
   $("setNotify").checked = s.notify_on_complete;
   $("setAdblock").checked = s.adblock !== false;
+  $("setSpeed").value = s.speed_limit || "";
+  $("setRetries").value = s.retries || 10;
+  $("setTray").checked = !!s.close_to_tray;
   $("setCookies").value = s.cookies_file || "";
   $("setPoll").value = s.poll_minutes;
   $("pollVal").textContent = s.poll_minutes;
@@ -583,6 +614,9 @@ async function saveAllSettings() {
   settings.embed_subs = $("setEmbedSubs").checked;
   settings.search_audio_tags = $("setTags").checked;
   settings.notify_on_complete = $("setNotify").checked;
+  settings.speed_limit = $("setSpeed").value;
+  settings.retries = parseInt($("setRetries").value, 10) || 10;
+  settings.close_to_tray = $("setTray").checked;
   settings.poll_minutes = parseInt($("setPoll").value, 10) || 30;
   settings.save_dir = computeSaveDir();
   settings.container = $("formatSel").value;
@@ -606,7 +640,8 @@ async function saveAllSettings() {
 
 ["setLang","setEngine","setAutoStart","setAutoplay","setConfirmExit",
  "setPreventSleep","setSubdirs","setNumber","setSkipDup","setM3u",
- "setEmbedSubs","setTags","setNotify","setAdblock"].forEach(function (id) {
+ "setEmbedSubs","setTags","setNotify","setAdblock","setSpeed","setRetries",
+ "setTray"].forEach(function (id) {
   $(id).onchange = saveAllSettings;
 });
 $("setConc").oninput = function () { $("concVal").textContent = $("setConc").value; };
@@ -640,6 +675,18 @@ $("cookiesBtn").onclick = async function () {
   if (f) {
     $("setCookies").value = f;
     saveAllSettings();
+  }
+};
+
+$("btnCookiesExtract").onclick = async function () {
+  setStatus(tr("cookiesExtracting"));
+  try {
+    const path = await invoke("export_browser_cookies");
+    $("setCookies").value = path;
+    saveAllSettings();
+    setStatus(tr("cookiesOk") + path);
+  } catch (e) {
+    setStatus(String(e));
   }
 };
 
@@ -703,6 +750,8 @@ async function init() {
   $("modeSel").value = settings.download_mode;
   $("qualitySel").value = settings.quality;
   $("autoplay").checked = settings.autoplay;
+  $("codecSel").value = settings.codec || "";
+  $("fpsSel").value = settings.framerate || "";
 
   services = await invoke("list_services");
   const icons = $("srvIcons");

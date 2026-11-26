@@ -53,6 +53,10 @@ pub struct Settings {
     pub svg360: bool,
     // controlla aggiornamenti all'avvio
     pub check_updates: bool,
+    // immagini: formato di conversione ("" = auto | jpg | png | webp)
+    pub img_format: String,
+    // immagini: contenitore (folder | zip per i caroselli)
+    pub img_container: String,
     // identita' create con email temporanee (mail.tm)
     pub temp_accounts: Vec<TempAccount>,
     // posizione scelta dall'utente per yt-dlp (opzionale)
@@ -98,6 +102,8 @@ impl Default for Settings {
             sub_langs: String::new(),
             svg360: false,
             check_updates: true,
+            img_format: String::new(),
+            img_container: "folder".into(),
             temp_accounts: Vec::new(),
             subscriptions: Vec::new(),
             poll_minutes: 30,

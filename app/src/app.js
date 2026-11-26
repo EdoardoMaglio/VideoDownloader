@@ -24,6 +24,11 @@ const I18N = {
     saveLabel: "Salva in",
     codecLabel: "Codec",
     fpsLabel: "FPS",
+    modeImages: "Immagini",
+    imgFmtLabel: "Immagini",
+    imgContLabel: "Contenitore",
+    imgFmtT: "Formato immagini (modalita' Immagini)",
+    imgContT: "Come salvare i caroselli",
     retry: "Riprova",
     speedRow: "Limite di velocita' dei download",
     retriesRow: "Tentativi automatici in caso di errore",
@@ -144,6 +149,11 @@ const I18N = {
     saveLabel: "Save to",
     codecLabel: "Codec",
     fpsLabel: "FPS",
+    modeImages: "Images",
+    imgFmtLabel: "Images",
+    imgContLabel: "Container",
+    imgFmtT: "Image format (Images mode)",
+    imgContT: "How to save carousels",
     retry: "Retry",
     speedRow: "Download speed limit",
     retriesRow: "Automatic retries on error",
@@ -311,11 +321,16 @@ function applyI18n() {
   $("tbLbFmt").textContent = tr("formatLabel");
   $("tbLbCd").textContent = tr("codecLabel");
   $("tbLbFps").textContent = tr("fpsLabel");
+  $("tbLbImg").textContent = tr("imgFmtLabel");
+  $("tbLbIc").textContent = tr("imgContLabel");
+  $("imgFmtSel").title = tr("imgFmtT");
+  $("imgContSel").title = tr("imgContT");
   $("tbLbSave").textContent = tr("saveLabel");
   setOption("modeSel", "video", "modeVideo");
   setOption("modeSel", "audio", "modeAudio");
   setOption("modeSel", "subs", "modeSubs");
   setOption("modeSel", "audio_track", "modeTrack");
+  setOption("modeSel", "images", "modeImages");
   setOption("qualitySel", "best", "qBest");
   setOption("saveSel", "custom", "saveCustom");
   $("links").placeholder = tr("linksPh");
@@ -514,6 +529,8 @@ function saveUiSettings() {
   settings.container = $("formatSel").value;
   settings.codec = $("codecSel").value;
   settings.framerate = $("fpsSel").value;
+  settings.img_format = $("imgFmtSel").value;
+  settings.img_container = $("imgContSel").value;
   settings.autoplay = $("autoplay").checked;
   settings.save_dir = computeSaveDir();
   invoke("save_settings", { settings: settings });
@@ -546,6 +563,8 @@ $("qualitySel").onchange = saveUiSettings;
 $("formatSel").onchange = saveUiSettings;
 $("codecSel").onchange = saveUiSettings;
 $("fpsSel").onchange = saveUiSettings;
+$("imgFmtSel").onchange = saveUiSettings;
+$("imgContSel").onchange = saveUiSettings;
 $("autoplay").onchange = saveUiSettings;
 
 $("saveSel").onchange = async function () {
@@ -702,6 +721,8 @@ async function saveAllSettings() {
   $("qualitySel").value = settings.quality;
   $("formatSel").value = settings.container || "auto";
   $("autoplay").checked = settings.autoplay;
+  $("imgFmtSel").value = settings.img_format || "";
+  $("imgContSel").value = settings.img_container || "folder";
   applyI18n();
 }
 
@@ -939,6 +960,8 @@ async function init() {
   $("autoplay").checked = settings.autoplay;
   $("codecSel").value = settings.codec || "";
   $("fpsSel").value = settings.framerate || "";
+  $("imgFmtSel").value = settings.img_format || "";
+  $("imgContSel").value = settings.img_container || "folder";
   renderTemps();
   if (settings.check_updates !== false) doUpdateCheck(false);
 

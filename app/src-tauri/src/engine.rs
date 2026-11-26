@@ -225,12 +225,31 @@ fn archive_path(data: &Path, url: &str, subscription: bool) -> PathBuf {
 
 pub fn build_args(s: &Settings, url: &str, data: &Path, subscription: bool) -> Vec<String> {
     let outdir = out_dir(s);
-    if is_gallery_site(&url.to_lowercase()) {
-        let mut cmd = find_gallery_dl();
-        cmd.push("--directory".into());
-        cmd.push(outdir);
-        cmd.push(url.to_string());
-        return cmd;
+    if is_gallery_site(&url.to_lowercase()) || s.download_mode == "images" {
+        // immagini singole e caroselli: pinterest, instagram, reddit, imgur, ecc.
+        // gestite da gallery-dl; per le immagini serve la modalita' "images"
+        // oppure un url di un sito galleria
+        let mut gp = find_gallery_dl();
+        gp.push("--directory".into());
+        gp.push(outdir);
+        let mut pps: Vec<String> = Vec::new();
+        if !s.img_format.is_empty() {
+            // conversione immagini (richiede Pillow: py -m pip install pillow)
+            pps.push(format!(
+                "{{\"name\":\"convert\",\"format\":\"{}\",\"quality\":90}}",
+                s.img_format
+            ));
+        }
+        if s.img_container == "zip" {
+            // archivia i file scaricati in un .zip (giusto per i caroselli)
+            pps.push("{\"name\":\"zip\",\"keep-files\":false}".into());
+        }
+        if !pps.is_empty() {
+            gp.push("-o".into());
+            gp.push(format!("postprocessors=[{}]", pps.join(",")));
+        }
+        gp.push(url.to_string());
+        return gp;
     }
     let mut a = vec![
         "--newline".to_string(),
@@ -515,7 +534,7 @@ fn run_task(app: AppHandle, id: u64, url: String, subscription: bool) {
         s
     };
     let data = state.data_dir.lock().unwrap().clone();
-    let engine = if is_gallery_site(&url.to_lowercase()) {
+    let engine = if is_gallery_site(&url.to_lowercase()) || settings.download_mode == "images" {
         find_gallery_dl()
     } else {
         find_engine(&settings)

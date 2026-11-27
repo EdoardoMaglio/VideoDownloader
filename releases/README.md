@@ -1,6 +1,6 @@
 # VideoDownloader — eseguibili pronti all'uso
 
-- `VideoDownloader-v0.3.1.exe` — app Windows (Tauri 2), frontend incorporato: nessuna installazione, basta avviare il doppio clic. Include AegisBlock (adblock nel browser), browser integrato, selettori codec/framerate, limite di velocita', retry, cookie dal browser, vassoio di sistema, opzioni audio (formato/bitrate), lingue sottotitoli, VR/360, **modalita' Immagini** (singole e caroselli, formato JPG/PNG/WEBP, salvataggio in cartella o ZIP), account temporanei (email usa-e-getta via mail.tm con inbox integrata) e check aggiornamenti.
+- `VideoDownloader-v0.3.2.exe` — app Windows (Tauri 2), frontend incorporato: nessuna installazione, basta avviare il doppio clic. Include AegisBlock (adblock nel browser), browser integrato, selettori codec/framerate, limite di velocita', retry, cookie dal browser (anche del sito corrente, per Instagram), vassoio di sistema, opzioni audio (formato/bitrate), lingue sottotitoli, VR/360, **modalita' Immagini** (singole e caroselli, formato JPG/PNG/WEBP, salvataggio in cartella o ZIP per post; conversione richiede Pillow: `py -m pip install pillow`), account temporanei (email usa-e-getta via mail.tm con inbox integrata) e check aggiornamenti.
 
 ## Requisiti
 

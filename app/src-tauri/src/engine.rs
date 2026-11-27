@@ -72,19 +72,27 @@ fn json_tasks(tasks: &[Task], active: usize) -> serde_json::Value {
 }
 
 fn is_gallery_site(url: &str) -> bool {
-    let u = url.to_lowercase();
-    let mut u = u.as_str();
+    let mut u = url.to_lowercase();
     for p in ["https://", "http://", "www."] {
         if u.starts_with(p) {
-            u = &u[p.len()..];
+            u = u[p.len()..].to_string();
         }
     }
+    // host = parte prima del primo '/'
+    let host = u.split('/').next().unwrap_or("");
+    // riconosce sia "pinterest.com" che i sottodomini nazionali ("it.pinterest.com")
+    let is_host = |d: &str| host == d || host.ends_with(&format!(".{d}"));
     // siti con caroselli / gallerie di immagini: meglio gallery-dl di yt-dlp
-    u.starts_with("pinterest.")
-        || u.starts_with("pin.it/")
-        || u.starts_with("instagram.com")
-        || u.starts_with("reddit.com")
-        || u.starts_with("old.reddit.com")
+    is_host("pinterest.com")
+        || host == "pin.it"
+        || is_host("instagram.com")
+        || is_host("reddit.com")
+        || is_host("redd.it")
+        || is_host("imgur.com")
+        || is_host("flickr.com")
+        || is_host("tumblr.com")
+        || is_host("deviantart.com")
+        || is_host("artstation.com")
 }
 
 fn detect_ytdlp() -> Vec<String> {

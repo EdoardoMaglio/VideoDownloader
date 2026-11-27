@@ -778,6 +778,18 @@ $("btnCookiesExtract").onclick = async function () {
   }
 };
 
+$("btnCookiesSite").onclick = async function () {
+  setStatus(tr("cookiesExtracting"));
+  try {
+    const path = await invoke("export_browser_cookies_current");
+    $("setCookies").value = path;
+    saveAllSettings();
+    setStatus(tr("cookiesOk") + path);
+  } catch (e) {
+    setStatus(String(e));
+  }
+};
+
 $("subAdd").onclick = async function () {
   const u = $("subInput").value.trim();
   if (!u) return;

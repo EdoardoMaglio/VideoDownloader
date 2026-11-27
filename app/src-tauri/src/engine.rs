@@ -227,27 +227,12 @@ pub fn build_args(s: &Settings, url: &str, data: &Path, subscription: bool) -> V
     let outdir = out_dir(s);
     if is_gallery_site(&url.to_lowercase()) || s.download_mode == "images" {
         // immagini singole e caroselli: pinterest, instagram, reddit, imgur, ecc.
-        // gestite da gallery-dl; per le immagini serve la modalita' "images"
-        // oppure un url di un sito galleria
+        // gestite da gallery-dl; conversione/zip fatte dopo il download
+        // (postprocess_images) perche' i postprocessor di gallery-dl sono
+        // limitati: "convert" non esiste e "zip" crea un solo archivio per cartella
         let mut gp = find_gallery_dl();
         gp.push("--directory".into());
         gp.push(outdir);
-        let mut pps: Vec<String> = Vec::new();
-        if !s.img_format.is_empty() {
-            // conversione immagini (richiede Pillow: py -m pip install pillow)
-            pps.push(format!(
-                "{{\"name\":\"convert\",\"format\":\"{}\",\"quality\":90}}",
-                s.img_format
-            ));
-        }
-        if s.img_container == "zip" {
-            // archivia i file scaricati in un .zip (giusto per i caroselli)
-            pps.push("{\"name\":\"zip\",\"keep-files\":false}".into());
-        }
-        if !pps.is_empty() {
-            gp.push("-o".into());
-            gp.push(format!("postprocessors=[{}]", pps.join(",")));
-        }
         gp.push(url.to_string());
         return gp;
     }
@@ -539,6 +524,14 @@ fn run_task(app: AppHandle, id: u64, url: String, subscription: bool) {
     } else {
         find_engine(&settings)
     };
+    let gallery_mode =
+        is_gallery_site(&url.to_lowercase()) || settings.download_mode == "images";
+    let outdir_str = out_dir(&settings);
+    let before: std::collections::HashSet<std::path::PathBuf> = if gallery_mode {
+        snapshot_dir(Path::new(&outdir_str))
+    } else {
+        Default::default()
+    };
     let args = build_args(&settings, &url, &data, subscription);
 
     let mut spawned: Option<(Child, Option<BufReader<ChildStdout>>)> = None;
@@ -652,6 +645,9 @@ fn run_task(app: AppHandle, id: u64, url: String, subscription: bool) {
             }
         };
         let _ = id;
+        if code == 0 && gallery_mode {
+            postprocess_images(&app, &settings, &outdir_str, &before, id);
+        }
         finalize(&app, id, code);
     } else {
         finalize(&app, id, -1);
@@ -714,6 +710,165 @@ fn generate_m3u(file: &str, settings: &Settings) {
         out.push('\n');
     }
     let _ = std::fs::write(dir.join("playlist.m3u"), out);
+}
+
+// ---------- post-elaborazione immagini (gallery-dl) ----------
+
+const IMG_EXTS: [&str; 6] = ["jpg", "jpeg", "png", "webp", "gif", "bmp"];
+
+fn snapshot_dir(dir: &Path) -> std::collections::HashSet<std::path::PathBuf> {
+    let mut out = std::collections::HashSet::new();
+    snapshot_walk(dir, &mut out);
+    out
+}
+
+fn snapshot_walk(dir: &Path, out: &mut std::collections::HashSet<std::path::PathBuf>) {
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                snapshot_walk(&p, out);
+            } else {
+                out.insert(p);
+            }
+        }
+    }
+}
+
+fn task_message(app: &AppHandle, id: u64, msg: &str) {
+    let state: tauri::State<EngineState> = app.state();
+    let mut tasks = state.tasks.lock().unwrap();
+    if let Some(t) = tasks.iter_mut().find(|t| t.id == id) {
+        t.message = msg.chars().take(220).collect();
+    }
+}
+
+// python + Pillow: converte un'immagine nel formato scelto e cancella l'originale
+fn py_convert(path: &Path, target: &str) -> bool {
+    let target_ext = format!(".{}", target);
+    let cur_ext = path
+        .extension()
+        .map(|x| x.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if cur_ext == target || (target == "jpg" && cur_ext == "jpeg") {
+        return true; // gia' nel formato richiesto
+    }
+    let code = "import sys,os;from PIL import Image;p=sys.argv[1];r,e=os.path.splitext(p);o=r+sys.argv[2];im=Image.open(p);im.convert('RGB').save(o,'JPEG',quality=90) if sys.argv[2]=='.jpg' else im.save(o);os.remove(p)";
+    Command::new("python")
+        .args(["-c", code])
+        .arg(path.to_string_lossy().as_ref())
+        .arg(&target_ext)
+        .creation_flags(0x08000000)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+// python: crea uno zip con i file del carosello e cancella gli originali
+fn py_zip(files: &[std::path::PathBuf], zip_path: &Path) -> bool {
+    let list = files
+        .iter()
+        .map(|p| p.to_string_lossy().to_string())
+        .collect::<Vec<_>>()
+        .join("|");
+    let code = "import sys,os,zipfile;parts=sys.argv[1].split('|');z=zipfile.ZipFile(sys.argv[2],'w',zipfile.ZIP_DEFLATED);[z.write(f,os.path.basename(f)) for f in parts];z.close();[os.remove(f) for f in parts]";
+    Command::new("python")
+        .args(["-c", code])
+        .arg(&list)
+        .arg(zip_path.to_string_lossy().as_ref())
+        .creation_flags(0x08000000)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+fn postprocess_images(
+    app: &AppHandle,
+    settings: &Settings,
+    outdir: &str,
+    before: &std::collections::HashSet<std::path::PathBuf>,
+    id: u64,
+) {
+    let mut files = Vec::new();
+    let root = Path::new(outdir);
+    if let Ok(rd) = std::fs::read_dir(root) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                continue;
+            }
+            if !before.contains(&p) {
+                let ext = p
+                    .extension()
+                    .map(|x| x.to_string_lossy().to_lowercase())
+                    .unwrap_or_default();
+                if IMG_EXTS.contains(&ext.as_str()) {
+                    files.push(p);
+                }
+            }
+        }
+    }
+    if files.is_empty() {
+        return;
+    }
+    files.sort();
+
+    // conversione al formato scelto
+    let target = settings.img_format.clone();
+    let mut fail = 0usize;
+    if !target.is_empty() {
+        for f in &files {
+            if !py_convert(f, &target) {
+                fail += 1;
+            }
+        }
+        if fail > 0 {
+            task_message(
+                app,
+                id,
+                &format!(
+                    "Immagini: {fail} conversioni non riuscite (serve Pillow: py -m pip install pillow)"
+                ),
+            );
+        }
+        if target != "gif" {
+            // ricava l'elenco aggiornato: i convertiti hanno estensione nuova
+            let mut conv = Vec::new();
+            for f in &files {
+                let stem = f.with_extension("");
+                let np = stem.with_extension(&target);
+                if np.is_file() {
+                    conv.push(np);
+                } else {
+                    conv.push(f.clone());
+                }
+            }
+            files = conv;
+        }
+    }
+
+    // zip per post/carosello
+    if settings.img_container == "zip" {
+        let stem = files[0]
+            .file_stem()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "immagini".into());
+        let name = if files.len() > 1 {
+            format!("{}_e_{}_altri", stem, files.len() - 1)
+        } else {
+            stem
+        };
+        let zip_path = root.join(format!("{name}.zip"));
+        if py_zip(&files, &zip_path) {
+            task_message(
+                app,
+                id,
+                &format!("Archiviato in {}", zip_path.to_string_lossy()),
+            );
+        } else {
+            task_message(app, id, "Creazione dello zip non riuscita");
+        }
+    }
 }
 
 pub fn enqueue(app: &AppHandle, urls: Vec<String>, subscription: bool) {

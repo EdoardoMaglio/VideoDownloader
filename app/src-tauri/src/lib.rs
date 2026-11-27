@@ -72,17 +72,48 @@ fn task_control(app: tauri::AppHandle, id: u64, action: String) -> bool {
 // formato Netscape e lo imposta come file cookie per yt-dlp.
 #[tauri::command]
 async fn export_browser_cookies(app: tauri::AppHandle) -> Result<String, String> {
+    export_cookies_for(&app, "https://www.youtube.com/", "YouTube").await
+}
+
+// Estrae i cookie del sito attualmente aperto nel browser integrato
+// (per Instagram, ecc. che richiedono l'accesso).
+#[tauri::command]
+async fn export_browser_cookies_current(app: tauri::AppHandle) -> Result<String, String> {
     use tauri::Manager;
     let wv = app
         .get_webview(browser::BROWSER_LABEL)
         .ok_or("Apri prima il browser integrato (barra in alto).")?;
-    let u: tauri::Url = "https://www.youtube.com/".parse().unwrap();
+    let u = wv.url().map_err(|e| format!("url non disponibile: {e}"))?;
+    let host = u
+        .host_str()
+        .map(|h| h.trim_start_matches("www.").to_string())
+        .unwrap_or_else(|| "sito".into());
+    if u.scheme() != "https" && u.scheme() != "http" {
+        return Err("Naviga prima su un sito (es. instagram.com) nel browser integrato, poi riprova.".into());
+    }
+    export_cookies_for(&app, &u.to_string(), &host).await
+}
+
+async fn export_cookies_for(
+    app: &tauri::AppHandle,
+    url_str: &str,
+    site: &str,
+) -> Result<String, String> {
+    use tauri::Manager;
+    let wv = app
+        .get_webview(browser::BROWSER_LABEL)
+        .ok_or("Apri prima il browser integrato (barra in alto).")?;
+    let u: tauri::Url = url_str
+        .parse()
+        .map_err(|e| format!("url non valido: {e}"))?;
     let mut cs = wv
         .cookies_for_url(u)
         .map_err(|e| format!("lettura cookie fallita: {e}"))?;
     cs.retain(|c| !c.value().is_empty());
     if cs.is_empty() {
-        return Err("Nessun cookie di YouTube trovato: naviga su YouTube nel browser integrato (ed eventualmente accedi), poi riprova.".into());
+        return Err(format!(
+            "Nessun cookie di {site} trovato: naviga su {site} nel browser integrato (ed eventualmente accedi), poi riprova."
+        ));
     }
     let mut out = String::from("# Netscape HTTP Cookie File\n# generato da VideoDownloader\n");
     for c in cs {
@@ -95,7 +126,7 @@ async fn export_browser_cookies(app: tauri::AppHandle) -> Result<String, String>
                     format!(".{d}")
                 }
             })
-            .unwrap_or_else(|| ".youtube.com".into());
+            .unwrap_or_else(|| format!(".{site}"));
         let include_sub = if domain.starts_with('.') { "TRUE" } else { "FALSE" };
         let secure = if c.secure().unwrap_or(false) { "TRUE" } else { "FALSE" };
         out.push_str(&format!(
@@ -113,7 +144,12 @@ async fn export_browser_cookies(app: tauri::AppHandle) -> Result<String, String>
         .app_data_dir()
         .map_err(|e| e.to_string())?;
     let _ = std::fs::create_dir_all(&dir);
-    let path = dir.join("cookies.txt");
+    let fname = if site == "YouTube" {
+        "cookies.txt".to_string()
+    } else {
+        format!("cookies-{}.txt", site.replace(['.', ':'], "_"))
+    };
+    let path = dir.join(fname);
     std::fs::write(&path, &out).map_err(|e| format!("scrittura fallita: {e}"))?;
     {
         let st = app.state::<SettingsHolder>();
@@ -552,6 +588,7 @@ pub fn run() {
             get_tasks,
             task_control,
             export_browser_cookies,
+            export_browser_cookies_current,
             mail::temp_create,
             mail::temp_remove,
             mail::temp_refresh,

@@ -1,6 +1,6 @@
 [package]
 name = "videodownloader"
-version = "0.3.1"
+version = "0.3.2"
 description = "Download video e audio da mille siti, con browser integrato"
 authors = ["you"]
 edition = "2021"

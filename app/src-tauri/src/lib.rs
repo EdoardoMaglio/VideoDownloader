@@ -15,20 +15,31 @@ fn get_settings(state: tauri::State<SettingsHolder>) -> Settings {
     state.0.lock().unwrap().clone()
 }
 
+// Aggiorna SOLO i campi presenti nella patch: il frontend non rimanda piu'
+// l'oggetto impostazioni intero, quindi un campo che non tocca (cookies_file,
+// save_dir, ...) non puo' essere sovrascritto con un valore vecchio.
 #[tauri::command]
-fn save_settings(
+fn update_settings(
     app: tauri::AppHandle,
     state: tauri::State<SettingsHolder>,
-    settings: Settings,
-) -> Settings {
-    let start = settings.start_with_system;
-    {
+    patch: serde_json::Value,
+) -> Result<Settings, String> {
+    let applied = {
         let mut s = state.0.lock().unwrap();
-        *s = settings;
+        let mut cur = serde_json::to_value(&*s).map_err(|e| e.to_string())?;
+        if let (Some(obj), Some(p)) = (cur.as_object_mut(), patch.as_object()) {
+            for (k, v) in p {
+                obj.insert(k.clone(), v.clone());
+            }
+        }
+        let new_s: Settings =
+            serde_json::from_value(cur).map_err(|e| format!("impostazioni non valide: {e}"))?;
+        *s = new_s;
         settings::store_settings(&app, &s);
-    }
-    apply_autostart(&app, start);
-    state.0.lock().unwrap().clone()
+        s.clone()
+    };
+    apply_autostart(&app, applied.start_with_system);
+    Ok(applied)
 }
 
 fn apply_autostart(_app: &tauri::AppHandle, enabled: bool) {
@@ -195,8 +206,7 @@ fn import_links(app: tauri::AppHandle) -> Option<Vec<String>> {
     let text = std::fs::read_to_string(path).ok()?;
     Some(
         text.lines()
-            .map(|l| l.trim().to_string())
-            .filter(|l| !l.is_empty() && (l.contains("http") || l.starts_with("www.")))
+            .filter_map(|l| engine::validate_url(l.trim()))
             .collect(),
     )
 }
@@ -336,23 +346,19 @@ pub fn run() {
                 tauri::http::Response::builder()
                     .status(200)
                     .header("Content-Type", "text/html; charset=utf-8")
-                    .header("Access-Control-Allow-Origin", "*")
                     .body(body.into_bytes())
                     .unwrap_or_else(|_| http_err())
             };
-            // .../close = chiudi il browser (via di fuga: ESC o pulsante in pagina)
-            if uri.contains("/close") {
-                browser::toggle(app, false);
-                return okresp("<!doctype html><html><body>chiuso</body></html>".into());
-            }
-            // telemetria aegis: quali hook hanno girato nella pagina
-            if uri.contains("/ajs") {
-                browser::ping_log(&uri);
-                return okresp("ok".into());
-            }
+            let deny = || {
+                tauri::http::Response::builder()
+                    .status(403)
+                    .body(b"forbidden".to_vec())
+                    .unwrap()
+            };
             let query = uri.split('?').nth(1).unwrap_or("");
             let mut got_url = String::new();
             let mut got_title = String::new();
+            let mut got_token = String::new();
             for pair in query.split('&') {
                 let mut it = pair.splitn(2, '=');
                 let k = it.next().unwrap_or("");
@@ -360,11 +366,24 @@ pub fn run() {
                 match k {
                     "u" => got_url = browser::percent_decode(v),
                     "t" => got_title = browser::percent_decode(v),
+                    "k" => got_token = browser::percent_decode(v),
                     _ => {}
                 }
             }
-            if !got_url.is_empty() {
-                engine::enqueue(app, vec![got_url], false);
+            // token di sessione: solo le pagine a cui noi stessi abbiamo
+            // iniettato lo script lo conoscono; ogni altra pagina (anche
+            // pubblicita' o siti terzi nel browser) viene respinta
+            if got_token != browser::session_token() {
+                return deny();
+            }
+            // .../close = chiudi il browser (via di fuga: ESC o pulsante in pagina)
+            if uri.contains("/close") {
+                browser::toggle(app, false);
+                return okresp("<!doctype html><html><body>chiuso</body></html>".into());
+            }
+            let url = engine::validate_url(&got_url);
+            if let Some(url) = url {
+                engine::enqueue(app, vec![url], false);
             }
             let _ = got_title;
             let body = format!(
@@ -375,14 +394,18 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             let s = settings::load_settings(&handle);
-            // cartella dati (per archivi duplicati e sottoscrizioni)
+            // cartella dati (per archivi duplicati e sottoscrizioni) e
+            // cartella log dei moduli senza AppHandle (browser)
             if let Ok(dir) = handle.path().app_data_dir() {
                 let _ = std::fs::create_dir_all(&dir);
                 *handle
                     .state::<EngineState>()
                     .data_dir
                     .lock()
-                    .unwrap() = dir;
+                    .unwrap() = dir.clone();
+                let logs = dir.join("logs");
+                let _ = std::fs::create_dir_all(&logs);
+                browser::set_log_dir(logs);
             }
             *handle.state::<SettingsHolder>().0.lock().unwrap() = s.clone();
             engine::start_poller(handle.clone());
@@ -439,33 +462,6 @@ pub fn run() {
                         "SELFTEST: done, wv_exists={}",
                         h.get_webview(browser::BROWSER_LABEL).is_some()
                     ));
-                });
-            }
-
-            // telemetria permanente aegis: legge il cookie vdlaegis scritto
-            // dagli script iniettati nel browser e lo logga solo quando cambia
-            {
-                let h = handle.clone();
-                std::thread::spawn(move || {
-                    let mut last = String::new();
-                    loop {
-                        std::thread::sleep(Duration::from_secs(10));
-                        if let Some(wv) = h.get_webview(browser::BROWSER_LABEL) {
-                            if let Ok(cs) = wv.cookies_for_url(
-                                "https://www.youtube.com/".parse().unwrap(),
-                            ) {
-                                for c in cs {
-                                    if c.name() == "vdlaegis" {
-                                        let v = c.value().to_string();
-                                        if v != last {
-                                            browser::ping_log(&format!("COOKIE {v}"));
-                                            last = v;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
                 });
             }
 
@@ -583,7 +579,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_settings,
-            save_settings,
+            update_settings,
             add_urls,
             get_tasks,
             task_control,

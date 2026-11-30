@@ -3,7 +3,7 @@
   "identifier": "default",
   "description": "Permessi per la finestra principale",
   "windows": ["main"],
-  "webviews": ["main", "browser"],
+  "webviews": ["main"],
   "permissions": [
     "core:default"
   ]

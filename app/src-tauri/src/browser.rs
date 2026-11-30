@@ -29,6 +29,33 @@ impl Default for BrowserLayout {
 
 pub struct BrowserState(pub std::sync::Mutex<BrowserLayout>);
 
+// Token di sessione del protocollo vdl://: 32 byte casuali generati alla
+// prima richiesta. Solo gli script che noi stessi iniettiamo nelle pagine lo
+// conoscono: qualunque altra pagina non puo' accodare download, chiudere il
+// browser o toccare i log.
+pub fn session_token() -> String {
+    static TOKEN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    TOKEN
+        .get_or_init(|| {
+            let mut bytes = [0u8; 32];
+            getrandom::fill(&mut bytes).expect("impossibile generare il token di sessione");
+            let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+            format!("vdlk{hex}")
+        })
+        .clone()
+}
+
+// cartella dei log (app_data_dir/logs), impostata all'avvio da lib.rs
+static LOG_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+pub fn set_log_dir(dir: std::path::PathBuf) {
+    let _ = LOG_DIR.set(dir);
+}
+
+fn log_path(name: &str) -> Option<std::path::PathBuf> {
+    LOG_DIR.get().map(|d| d.join(name))
+}
+
 // log diagnostico: attivo solo con VDL_BROWSER_SELFTEST=1
 pub fn dlog(msg: &str) {
     if std::env::var("VDL_BROWSER_SELFTEST").as_deref() != Ok("1") {
@@ -39,11 +66,10 @@ pub fn dlog(msg: &str) {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    if let Ok(mut f) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open("C:/Users/user/VideoDownloader/app/browser-debug.log")
-    {
+    let Some(p) = log_path("browser-debug.log") else {
+        return;
+    };
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
         let _ = writeln!(f, "[{ts}] {msg}");
     }
 }
@@ -317,13 +343,16 @@ pub fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
-// script base dell'app (pulsanti Scarica/Chiudi iniettati nelle pagine)
+// script base dell'app (pulsanti Scarica/Chiudi iniettati nelle pagine).
+// __VDL_TOKEN__ viene sostituito con il token di sessione al momento
+// dell'iniezione: senza token il protocollo vdl rifiuta tutto.
 pub const VDL_SCRIPT: &str = r#"
 (function () {
   if (window.__vdlInstalled) return;
   window.__vdlInstalled = true;
+  var VDL_TOKEN = '__VDL_TOKEN__';
   function closeBrowser() {
-    window.location.href = 'https://vdl.localhost/close';
+    window.location.href = 'https://vdl.localhost/close?k=' + encodeURIComponent(VDL_TOKEN);
   }
   // ESC chiude il browser quando non c'e' un video a tutto schermo
   document.addEventListener('keydown', function (e) {
@@ -354,7 +383,7 @@ pub const VDL_SCRIPT: &str = r#"
   function send() {
     var u = window.location.href;
     var t = document.title || u;
-    window.location.href = 'https://vdl.localhost/add?u=' + encodeURIComponent(u) + '&t=' + encodeURIComponent(t);
+    window.location.href = 'https://vdl.localhost/add?u=' + encodeURIComponent(u) + '&t=' + encodeURIComponent(t) + '&k=' + encodeURIComponent(VDL_TOKEN);
   }
   install();
   // l'observer puo' girare prima che documentElement esista (inizione via
@@ -376,53 +405,12 @@ pub const ADBLOCK_MAIN: &str = include_str!("./adblock/main-world.js");
 pub const ADBLOCK_NET: &str = include_str!("./adblock/netban.js");
 pub const ADBLOCK_YT: &str = include_str!("./adblock/youtube.js");
 
-// probe: conferma che il protocollo vdl:// risponde dalla pagina; se non
-// risponde nasconde i pulsanti iniettati che dipendono da esso
-pub const AEGIS_PING: &str = r#"
-function vdlCookie() {
-  var r = window.__AEGIS_DEBUG || {};
-  try {
-    document.cookie = 'vdlaegis=' + (window.__AEGIS_INCLUDED ? 'M' : '-') +
-      (window.__vdlNetBan ? 'N' : '-') + (window.__VDL_YT_COSM ? 'Y' : '-') +
-      '|ST' + (r.stripped || 0) + '|AP' + (r.playerApi || 0) +
-      '; path=/; max-age=300';
-  } catch (e) {}
-}
-vdlCookie();
-setInterval(vdlCookie, 5000);
-try {
-  document.cookie = 'vdlaegis=' + (window.__AEGIS_INCLUDED ? 'M' : '-') +
-    (window.__vdlNetBan ? 'N' : '-') + (window.__VDL_YT_COSM ? 'Y' : '-') +
-    '; path=/; max-age=300';
-} catch (e) {}
-function vdlRep(m) {
-  try {
-    new Image().src = 'https://vdl.localhost/ajs?r=' + encodeURIComponent(m) +
-      '&u=' + encodeURIComponent(location.hostname + location.pathname.slice(0, 60));
-  } catch (e) {}
-}
-setTimeout(function () {
-  var r = window.__AEGIS_DEBUG || {};
-  vdlRep('YT=' + (location.hostname.indexOf('youtube') !== -1 ? 1 : 0) +
-    ',MAIN=' + (window.__AEGIS_INCLUDED ? 1 : 0) +
-    ',NET=' + (window.__vdlNetBan ? 1 : 0) +
-    ',COSM=' + (window.__VDL_YT_COSM ? 1 : 0) +
-    ',FH=' + (r.fetchHook ? 1 : 0) +
-    ',ST=' + (r.stripped || 0));
-  fetch('https://vdl.localhost/ajs?r=ALIVE&u=' + encodeURIComponent(location.hostname))
-    .catch(function () {
-      var b = document.getElementById('vdl-grab');
-      if (b) b.style.display = 'none';
-      var x = document.getElementById('vdl-close');
-      if (x) x.style.display = 'none';
-    });
-}, 4000);
-"#;
-
 pub fn init_script_for(app: &AppHandle) -> String {
     let st = app.state::<crate::settings::SettingsHolder>();
     let adblock = st.0.lock().unwrap().adblock;
-    let mut s = VDL_SCRIPT.to_string();
+    // il token va nel luogo del segnaposto, non in un formato! (gli script
+    // sono pieni di graffe)
+    let mut s = VDL_SCRIPT.replace("__VDL_TOKEN__", &session_token());
     if adblock {
         // JSON-prune di YouTube + ban di rete (fetch/XHR/beacon) + cosmetici/skipper
         s.push_str(ADBLOCK_MAIN);
@@ -431,23 +419,6 @@ pub fn init_script_for(app: &AppHandle) -> String {
         s.push('\n');
         s.push_str(ADBLOCK_YT);
         s.push('\n');
-        s.push_str(AEGIS_PING);
     }
     s
-}
-
-// log di telemetria aegis (sempre attivo, un file di poche righe)
-pub fn ping_log(msg: &str) {
-    use std::io::Write;
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    if let Ok(mut f) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open("C:/Users/user/VideoDownloader/app/aegis-ping.log")
-    {
-        let _ = writeln!(f, "[{ts}] {msg}");
-    }
 }

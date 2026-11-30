@@ -130,17 +130,36 @@ pub fn load_settings(app: &tauri::AppHandle) -> Settings {
                 return s;
             }
         }
+        // principale assente o corrotto (es. scrittura troncata): ripristino
+        // dalla copia di riserva invece di ripartire dai valori di fabbrica
+        let bak = p.with_extension("json.bak");
+        if let Ok(text) = std::fs::read_to_string(&bak) {
+            if let Ok(s) = serde_json::from_str::<Settings>(&text) {
+                return s;
+            }
+        }
     }
     Settings::default()
 }
 
+// Scrittura atomica: prima la copia di riserva del file buono, poi il nuovo
+// contenuto su un .tmp e solo alla fine la rinomina. Un'interruzione a meta'
+// lascia intatto il principale (o al peggio un .bak valido).
 pub fn store_settings(app: &tauri::AppHandle, s: &Settings) {
     if let Some(p) = settings_path(app) {
         if let Some(dir) = p.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        if let Ok(text) = serde_json::to_string_pretty(s) {
-            let _ = std::fs::write(&p, text);
+        let Ok(text) = serde_json::to_string_pretty(s) else {
+            return;
+        };
+        let tmp = p.with_extension("json.tmp");
+        let bak = p.with_extension("json.bak");
+        if p.is_file() {
+            let _ = std::fs::copy(&p, &bak);
+        }
+        if std::fs::write(&tmp, &text).is_ok() {
+            let _ = std::fs::rename(&tmp, &p);
         }
     }
 }

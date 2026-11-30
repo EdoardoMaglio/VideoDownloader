@@ -1,0 +1,7 @@
+{
+  "name": "vd-ui-tests",
+  "private": true,
+  "type": "commonjs",
+  "scripts": { "test": "node --test" },
+  "devDependencies": { "jsdom": "^25.0.0" }
+}

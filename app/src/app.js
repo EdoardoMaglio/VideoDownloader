@@ -523,17 +523,32 @@ function computeSaveDir() {
   return ""; // vuoto = cartella Videos di default
 }
 
+// patch = solo i campi toccati qui: il backend non riceve l'oggetto
+// impostazioni intero, quindi un campo che la UI non gestisce (cookies_file,
+// sottoscrizioni, ...) non puo' essere sovrascritto con un valore vecchio
 function saveUiSettings() {
-  settings.download_mode = $("modeSel").value;
-  settings.quality = $("qualitySel").value;
-  settings.container = $("formatSel").value;
-  settings.codec = $("codecSel").value;
-  settings.framerate = $("fpsSel").value;
-  settings.img_format = $("imgFmtSel").value;
-  settings.img_container = $("imgContSel").value;
-  settings.autoplay = $("autoplay").checked;
-  settings.save_dir = computeSaveDir();
-  invoke("save_settings", { settings: settings });
+  const patch = {
+    download_mode: $("modeSel").value,
+    quality: $("qualitySel").value,
+    container: $("formatSel").value,
+    codec: $("codecSel").value,
+    framerate: $("fpsSel").value,
+    img_format: $("imgFmtSel").value,
+    img_container: $("imgContSel").value,
+    autoplay: $("autoplay").checked,
+    save_dir: computeSaveDir(),
+  };
+  return updateSettings(patch);
+}
+
+// chiama update_settings e adotta SEMPRE la risposta del backend come stato
+async function updateSettings(patch) {
+  try {
+    settings = await invoke("update_settings", { patch: patch });
+  } catch (e) {
+    setStatus(String(e));
+  }
+  return settings;
 }
 
 $("downloadBtn").onclick = startFromLinks;
@@ -658,6 +673,17 @@ function fillSettings(s) {
   $("setCookies").value = s.cookies_file || "";
   $("setPoll").value = s.poll_minutes;
   $("pollVal").textContent = s.poll_minutes;
+  // "Salva in" e cartella personalizzata risincronizzati con le impostazioni
+  // salvate: altrimenti il primo salvataggio cancella la cartella scelta
+  // prima del riavvio
+  customDir = s.save_dir && !["Downloads", "Documents", "Videos"].includes(s.save_dir)
+    ? s.save_dir
+    : "";
+  $("saveSel").value = customDir
+    ? "custom"
+    : ({ "Downloads": "downloads", "Documents": "documents" }[s.save_dir] || "videos");
+  // contenitore risincronizzato: cambiare la qualita' non deve resettarlo
+  $("formatSel").value = s.container || "auto";
   renderSubs(s.subscriptions || []);
 }
 
@@ -669,9 +695,10 @@ function renderSubs(subs) {
     const span = document.createElement("span");
     span.textContent = u;
     li.appendChild(span);
-    li.appendChild(btn("Rimuovi", async function () {
-      settings.subscriptions.splice(i, 1);
-      settings = await invoke("save_settings", { settings: settings });
+    li.appendChild(btn(tr("remove"), async function () {
+      const next = subs.slice();
+      next.splice(i, 1);
+      await updateSettings({ subscriptions: next });
       fillSettings(settings);
     }));
     ul.appendChild(li);
@@ -681,32 +708,36 @@ function renderSubs(subs) {
 async function saveAllSettings() {
   const adblockBefore = settings.adblock !== false;
   const adblockAfter = $("setAdblock").checked;
-  settings.language = $("setLang").value;
-  settings.custom_engine = $("setEngine").value.trim();
-  settings.start_with_system = $("setAutoStart").checked;
-  settings.autoplay = $("setAutoplay").checked;
-  settings.confirm_exit = $("setConfirmExit").checked;
-  settings.max_concurrent = parseInt($("setConc").value, 10) || 2;
-  settings.prevent_sleep = $("setPreventSleep").checked;
-  settings.playlist_subdirs = $("setSubdirs").checked;
-  settings.number_files = $("setNumber").checked;
-  settings.skip_duplicates = $("setSkipDup").checked;
-  settings.make_m3u = $("setM3u").checked;
-  settings.embed_subs = $("setEmbedSubs").checked;
-  settings.search_audio_tags = $("setTags").checked;
-  settings.notify_on_complete = $("setNotify").checked;
-  settings.speed_limit = $("setSpeed").value;
-  settings.retries = parseInt($("setRetries").value, 10) || 10;
-  settings.close_to_tray = $("setTray").checked;
-  settings.svg360 = $("setVr360").checked;
-  settings.sub_langs = $("setSubLangs").value.trim();
-  settings.audio_fmt = $("setAudioFmt").value;
-  settings.audio_quality = $("setAudioQual").value;
-  settings.check_updates = $("setCheckUpdates").checked;
-  settings.poll_minutes = parseInt($("setPoll").value, 10) || 30;
-  settings.save_dir = computeSaveDir();
-  settings.container = $("formatSel").value;
-  settings = await invoke("save_settings", { settings: settings });
+  // patch: solo i campi gestiti dalle impostazioni. cookies_file NON viene
+  // inviato: lo scrive il backend quando i cookie vengono estratti/scelti.
+  const patch = {
+    language: $("setLang").value,
+    custom_engine: $("setEngine").value.trim(),
+    start_with_system: $("setAutoStart").checked,
+    autoplay: $("setAutoplay").checked,
+    confirm_exit: $("setConfirmExit").checked,
+    max_concurrent: parseInt($("setConc").value, 10) || 2,
+    prevent_sleep: $("setPreventSleep").checked,
+    playlist_subdirs: $("setSubdirs").checked,
+    number_files: $("setNumber").checked,
+    skip_duplicates: $("setSkipDup").checked,
+    make_m3u: $("setM3u").checked,
+    embed_subs: $("setEmbedSubs").checked,
+    search_audio_tags: $("setTags").checked,
+    notify_on_complete: $("setNotify").checked,
+    speed_limit: $("setSpeed").value,
+    retries: parseInt($("setRetries").value, 10) || 10,
+    close_to_tray: $("setTray").checked,
+    svg360: $("setVr360").checked,
+    sub_langs: $("setSubLangs").value.trim(),
+    audio_fmt: $("setAudioFmt").value,
+    audio_quality: $("setAudioQual").value,
+    check_updates: $("setCheckUpdates").checked,
+    poll_minutes: parseInt($("setPoll").value, 10) || 30,
+    save_dir: computeSaveDir(),
+    container: $("formatSel").value,
+  };
+  await updateSettings(patch);
   // l'adblock viene iniettato alla creazione della webview del browser:
   // se e' cambiato, chiudi il browser cosi' al prossimo utilizzo riparte
   // con l'impostazione aggiornata
@@ -761,8 +792,9 @@ Array.prototype.forEach.call(
 $("cookiesBtn").onclick = async function () {
   const f = await invoke("pick_file");
   if (f) {
-    $("setCookies").value = f;
-    saveAllSettings();
+    // solo il campo interessato: la patch non tocca il resto
+    await updateSettings({ cookies_file: f });
+    $("setCookies").value = settings.cookies_file || f;
   }
 };
 
@@ -770,8 +802,10 @@ $("btnCookiesExtract").onclick = async function () {
   setStatus(tr("cookiesExtracting"));
   try {
     const path = await invoke("export_browser_cookies");
-    $("setCookies").value = path;
-    saveAllSettings();
+    // il backend ha gia' salvato cookies_file: lo adottiamo, senza
+    // rimandare le impostazioni vecchie sopra la sua scrittura
+    settings = await invoke("get_settings");
+    $("setCookies").value = settings.cookies_file || path;
     setStatus(tr("cookiesOk") + path);
   } catch (e) {
     setStatus(String(e));
@@ -782,8 +816,8 @@ $("btnCookiesSite").onclick = async function () {
   setStatus(tr("cookiesExtracting"));
   try {
     const path = await invoke("export_browser_cookies_current");
-    $("setCookies").value = path;
-    saveAllSettings();
+    settings = await invoke("get_settings");
+    $("setCookies").value = settings.cookies_file || path;
     setStatus(tr("cookiesOk") + path);
   } catch (e) {
     setStatus(String(e));
@@ -793,11 +827,12 @@ $("btnCookiesSite").onclick = async function () {
 $("subAdd").onclick = async function () {
   const u = $("subInput").value.trim();
   if (!u) return;
-  if (!settings.subscriptions.some(function (x) { return x === u; })) {
-    settings.subscriptions.push(u);
+  const next = (settings.subscriptions || []).slice();
+  if (!next.some(function (x) { return x === u; })) {
+    next.push(u);
   }
   $("subInput").value = "";
-  settings = await invoke("save_settings", { settings: settings });
+  await updateSettings({ subscriptions: next });
   fillSettings(settings);
 };
 

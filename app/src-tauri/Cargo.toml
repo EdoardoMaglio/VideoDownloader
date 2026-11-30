@@ -1,6 +1,6 @@
 [package]
 name = "videodownloader"
-version = "0.3.3"
+version = "0.3.4"
 description = "Download video e audio da mille siti, con browser integrato"
 authors = ["you"]
 edition = "2021"
@@ -19,6 +19,7 @@ tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+getrandom = "0.3"
 reqwest = { version = "0.12", features = ["json"] }
 windows = { version = "0.61", features = ["Win32_System_Power", "Win32_Foundation"] }
 

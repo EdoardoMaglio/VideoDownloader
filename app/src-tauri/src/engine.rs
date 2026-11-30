@@ -4,7 +4,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -231,18 +231,83 @@ fn archive_path(data: &Path, url: &str, subscription: bool) -> PathBuf {
     dir.join(format!("{:016x}.txt", h.finish()))
 }
 
+// Validazione dell'url: l'UNICO punto in cui si decide cosa e' un link
+// accettabile. La usano add_urls (via enqueue), il protocollo vdl://,
+// l'import e le sottoscrizioni.
+pub fn validate_url(raw: &str) -> Option<String> {
+    let u = raw.trim();
+    if u.is_empty() || u.len() > 2048 {
+        return None;
+    }
+    // niente spazi / caratteri di controllo: un url non li contiene mai
+    if u.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    let lower = u.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        Some(u.to_string())
+    } else {
+        None
+    }
+}
+
+// Ultima difesa dentro build_args: anche se un url non valido arrivasse qui,
+// non deve poter diventare un'opzione del motore. Piu' permissiva di
+// validate_url (che gira alle porte d'ingresso): scarta gli schemi diversi da
+// http/https (file:, javascript:, ...) e qualunque testo con spazi; il
+// separatore "--" prima dell'url neutralizza tutto il resto (es. "-...").
+fn plausible_target(raw: &str) -> Option<String> {
+    let u = raw.trim();
+    if u.is_empty() || u.len() > 2048 {
+        return None;
+    }
+    if u.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    let lower = u.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        return Some(u.to_string());
+    }
+    // un ':' prima del primo '/' indica uno schema che non e' http/https
+    if let Some(colon) = u.find(':') {
+        match u.find('/') {
+            Some(slash) if slash > colon => return None,
+            None => return None,
+            _ => {}
+        }
+    }
+    Some(u.to_string())
+}
+
 pub fn build_args(s: &Settings, url: &str, data: &Path, subscription: bool) -> Vec<String> {
     let outdir = out_dir(s);
+    let Some(url) = plausible_target(url) else {
+        return Vec::new();
+    };
     if is_gallery_site(&url.to_lowercase()) || s.download_mode == "images" {
         // immagini singole e caroselli: pinterest, instagram, reddit, imgur, ecc.
         // gestite da gallery-dl; conversione/zip fatte dopo il download
         // (postprocess_images) perche' i postprocessor di gallery-dl sono
         // limitati: "convert" non esiste e "zip" crea un solo archivio per cartella
-        let mut gp = find_gallery_dl();
-        gp.push("--directory".into());
-        gp.push(outdir);
-        gp.push(url.to_string());
-        return gp;
+        // NB: solo gli argomenti, il prefisso del motore lo aggiunge lo spawn
+        let mut a = vec!["--directory".to_string(), outdir];
+        // cookie, limite di velocita' e tentativi valgono anche per gallery-dl
+        if !s.cookies_file.is_empty() && Path::new(&s.cookies_file).is_file() {
+            a.push("--cookies".into());
+            a.push(s.cookies_file.clone());
+        }
+        if !s.speed_limit.is_empty() {
+            a.push("-r".into());
+            a.push(s.speed_limit.clone());
+        }
+        if s.retries > 0 {
+            a.push("-R".into());
+            a.push(s.retries.to_string());
+        }
+        // "--" impedira' sempre al motore di leggere l'url come opzione
+        a.push("--".into());
+        a.push(url);
+        return a;
     }
     let mut a = vec![
         "--newline".to_string(),
@@ -326,7 +391,7 @@ pub fn build_args(s: &Settings, url: &str, data: &Path, subscription: bool) -> V
     if s.skip_duplicates || subscription {
         a.push("--download-archive".into());
         a.push(
-            archive_path(data, url, subscription)
+            archive_path(data, &url, subscription)
                 .to_string_lossy()
                 .to_string(),
         );
@@ -345,7 +410,9 @@ pub fn build_args(s: &Settings, url: &str, data: &Path, subscription: bool) -> V
         a.push("--cookies".into());
         a.push(s.cookies_file.clone());
     }
-    a.push(url.to_string());
+    // "--" impedira' sempre a yt-dlp di leggere l'url come opzione
+    a.push("--".into());
+    a.push(url);
     a
 }
 
@@ -541,6 +608,12 @@ fn run_task(app: AppHandle, id: u64, url: String, subscription: bool) {
         Default::default()
     };
     let args = build_args(&settings, &url, &data, subscription);
+    elog(
+        &app,
+        &format!(
+            "[spawn] engine={engine:?} gallery={gallery_mode} url={url} args={args:?}"
+        ),
+    );
 
     let mut spawned: Option<(Child, Option<BufReader<ChildStdout>>)> = None;
     if let Some(engine_exe) = engine.first() {
@@ -581,6 +654,9 @@ fn run_task(app: AppHandle, id: u64, url: String, subscription: bool) {
                 let Some(mut err) = stderr else {
                     return;
                 };
+                // si legge FINO A EOF: fermarsi al primo errore chiuderebbe la
+                // pipe e ucciderebbe il motore alla scrittura successiva
+                // (un'immagine mancante interromperebbe tutto il carosello)
                 loop {
                     let mut line = String::new();
                     match err.read_line(&mut line) {
@@ -588,16 +664,17 @@ fn run_task(app: AppHandle, id: u64, url: String, subscription: bool) {
                         Ok(_) => {
                             let line = line.trim_end();
                             if line.contains("ERROR") || line.contains("[error]") {
+                                elog(&app_err, &format!("[err] {line}"));
                                 let mut tasks = st.tasks.lock().unwrap();
                                 if let Some(t) = tasks.iter_mut().find(|t| t.id == id) {
                                     if t.status == "attivo" {
+                                        // resta l'ultimo errore utile; lo stato
+                                        // lo decide finalize() dal codice d'uscita
                                         t.message = line.chars().take(300).collect();
-                                        t.status = "errore".into();
                                     }
                                 }
                                 drop(tasks);
                                 st.push_state(&app_err);
-                                break;
                             }
                         }
                     }
@@ -612,6 +689,7 @@ fn run_task(app: AppHandle, id: u64, url: String, subscription: bool) {
                     Ok(0) | Err(_) => break,
                     Ok(_) => {
                         let line = line.trim_end();
+                        elog(&app, &format!("[out] {line}"));
                         let mut tasks = state.tasks.lock().unwrap();
                         let Some(t) = tasks.iter_mut().find(|t| t.id == id) else {
                             break;
@@ -653,6 +731,7 @@ fn run_task(app: AppHandle, id: u64, url: String, subscription: bool) {
             }
         };
         let _ = id;
+        elog(&app, &format!("[exit] code={code}"));
         if code == 0 && gallery_mode {
             postprocess_images(&app, &settings, &outdir_str, &before, id);
         }
@@ -680,7 +759,21 @@ fn set_status_run(app: &AppHandle, id: u64) {
     }
 }
 
-use std::process::ChildStdout;
+// log diagnostico del motore in app_data_dir/logs/engine.log
+fn elog(app: &AppHandle, line: &str) {
+    use tauri::Manager;
+    use std::io::Write;
+    if let Some(dir) = app.path().app_data_dir().ok().map(|d| d.join("logs")) {
+        let _ = std::fs::create_dir_all(&dir);
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("engine.log"))
+        {
+            let _ = writeln!(f, "{line}");
+        }
+    }
+}
 
 fn generate_m3u(file: &str, settings: &Settings) {
     if !settings.make_m3u || file.is_empty() {
@@ -890,10 +983,12 @@ pub fn enqueue(app: &AppHandle, urls: Vec<String>, subscription: bool) {
     {
         let mut tasks = state.tasks.lock().unwrap();
         for u in urls {
-            let u = u.trim().to_string();
-            if u.is_empty() {
+            // porta d'ingresso unica: qui passa tutto (add_urls, protocollo
+            // vdl, import, sottoscrizioni); un url rifiutato non entra in coda
+            let Some(u) = validate_url(&u) else {
+                elog(app, &format!("[enqueue] url rifiutato: {u:?}"));
                 continue;
-            }
+            };
             let dup = tasks.iter().any(|t| {
                 t.url == u
                     && matches!(t.status.as_str(), "attivo" | "attesa" | "pausa")

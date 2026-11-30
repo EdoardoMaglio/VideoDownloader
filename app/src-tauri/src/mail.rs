@@ -198,6 +198,11 @@ pub async fn check_updates() -> Result<UpdateInfo, String> {
     let r = client()
         .get("https://api.github.com/repos/EdoardoMaglio/VideoDownloader/releases/latest")
         .header("Accept", "application/vnd.github+json")
+        // GitHub API esige uno User-Agent: dal Cargo.toml, unica fonte della versione
+        .header(
+            "User-Agent",
+            format!("VideoDownloader/{}", env!("CARGO_PKG_VERSION")),
+        )
         .timeout(std::time::Duration::from_secs(10))
         .send()
         .await;

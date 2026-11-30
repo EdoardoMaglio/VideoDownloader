@@ -16,3 +16,6 @@ Thumbs.db
 
 # artefatti di test
 test-img/
+
+# eseguibili: si pubblicano come GitHub Release, non si committano
+releases/*.exe

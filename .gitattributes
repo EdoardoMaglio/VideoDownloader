@@ -1,0 +1,10 @@
+* text=auto eol=lf
+
+# binari
+*.png binary
+*.jpg binary
+*.ico binary
+*.exe binary
+*.zip binary
+*.woff binary
+*.woff2 binary

@@ -3,6 +3,9 @@
 // La pagina remota manda l'url all'app con lo schema personalizzato vdl://.
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl};
 
+use std::thread;
+use std::time::Duration;
+
 use crate::engine::MutexLockExt;
 
 pub const BROWSER_LABEL: &str = "browser";
@@ -100,6 +103,41 @@ pub fn layout(app: &AppHandle) {
     // silenzio. Qualsiasi chiamata arriva a layout_on_main via main thread.
     let h = app.clone();
     let _ = app.run_on_main_thread(move || layout_on_main(&h));
+}
+
+// Relayout con debounce (M06/M07): gli eventi resize arrivano a raffica
+// (trascinamento del bordo) e massimizza/schermo intero a volte ne perdono
+// qualcuno. Un SOLO thread dedicato attende che la raffica finisca, poi
+// ritarghetta la webview una volta sola: niente thread periodic per sempre,
+// niente 3 thread per ogni evento.
+static LAYOUT_WAKE: (std::sync::Mutex<bool>, std::sync::Condvar) =
+    (std::sync::Mutex::new(false), std::sync::Condvar::new());
+
+pub fn request_layout(_app: &AppHandle) {
+    // il costo dell'evento e' solo un flag: il calcolo vero lo fa il loop
+    *LAYOUT_WAKE.0.lock().unwrap_or_else(|e| e.into_inner()) = true;
+    LAYOUT_WAKE.1.notify_all();
+}
+
+pub fn start_layout_loop(app: AppHandle) {
+    thread::spawn(move || loop {
+        // attende una richiesta...
+        {
+            let mut g = LAYOUT_WAKE.0.lock().unwrap_or_else(|e| e.into_inner());
+            while !*g {
+                g = LAYOUT_WAKE.1.wait(g).unwrap_or_else(|e| e.into_inner());
+            }
+            *g = false;
+        }
+        // ...debounce: le richieste seguenti a meno di 250 ms fanno parte
+        // della stessa raffica (trascinamento, animazione di massimizza)
+        thread::sleep(Duration::from_millis(250));
+        {
+            let mut g = LAYOUT_WAKE.0.lock().unwrap_or_else(|e| e.into_inner());
+            *g = false;
+        }
+        layout(&app);
+    });
 }
 
 fn layout_on_main(app: &AppHandle) {
@@ -423,4 +461,27 @@ pub fn init_script_for(app: &AppHandle) -> String {
         s.push('\n');
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{percent_decode, uri_encode};
+
+    /// T2.05 [OK atteso] percent_decode con sequenza %XX in fondo alla stringa.
+    #[test]
+    fn t2_05_percent_decode_fine_stringa() {
+        assert_eq!(percent_decode("abc%3D"), "abc=");
+    }
+
+    /// T2.06 [OK atteso] UTF-8 multibyte.
+    #[test]
+    fn t2_06_percent_decode_utf8() {
+        assert_eq!(percent_decode("caff%C3%A8"), "caffè");
+    }
+
+    /// T2.10 [OK atteso] uri_encode di caratteri speciali.
+    #[test]
+    fn t2_10_uri_encode() {
+        assert_eq!(uri_encode("a b&c"), "a%20b%26c");
+    }
 }

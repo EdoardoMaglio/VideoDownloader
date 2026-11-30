@@ -120,14 +120,14 @@ Quattro fasi in quest'ordine: prima ciò che è pericoloso o fa perdere dati, po
 
 ### Fase 2 — Codice pulito e coerente (2-3 giorni)
 
-- [ ] Dividere in moduli senza Tauri (vedi Architettura) e spostare i test dentro il crate con `#[cfg(test)]`; poi eliminare `extract.py`.
-- [ ] **Impostazioni tipizzate**: `enum` serde per modalità, qualità, codec, contenitore, fps, formato audio; i valori non validi vengono rifiutati al caricamento. Chiude T1.05, T1.06, T1.11.
-- [ ] Un unico archivio duplicati globale (`archive.txt`, che yt-dlp indicizza per id video, non per url). Chiude T1.08.
-- [ ] Template `%(playlist_index&{} - |)s%(title)s.%(ext)s`. Chiude T1.07.
-- [ ] Versione unica: `tauri.conf.json` senza `version` (Tauri legge quella di Cargo), user-agent da `CARGO_PKG_VERSION`.
-- [ ] Eliminare thread di layout e telemetria; un solo relayout con debounce sul resize. Chiude M06, M07.
-- [ ] `.gitattributes` con `* text=auto eol=lf`; eseguibili pubblicati come GitHub Release, non committati; vecchia app Python in `legacy/` o rimossa.
-- [ ] CI su GitHub Actions (`windows-latest`): `cargo clippy -- -D warnings`, `cargo test`, `npm test` in `tests/ui`.
+- [x] Dividere in moduli senza Tauri (vedi Architettura) e spostare i test dentro il crate con `#[cfg(test)]`; poi eliminare `extract.py`.
+- [x] **Impostazioni tipizzate**: `enum` serde per modalità, qualità, codec, contenitore, fps, formato audio; i valori non validi vengono rifiutati al caricamento. Chiude T1.05, T1.06, T1.11.
+- [x] Un unico archivio duplicati globale (`archive.txt`, che yt-dlp indicizza per id video, non per url). Chiude T1.08.
+- [x] Template `%(playlist_index&{} - |)s%(title)s.%(ext)s`. Chiude T1.07.
+- [x] Versione unica: `tauri.conf.json` senza `version` (Tauri legge quella di Cargo), user-agent da `CARGO_PKG_VERSION`.
+- [x] Eliminare thread di layout e telemetria; un solo relayout con debounce sul resize. Chiude M06, M07.
+- [x] `.gitattributes` con `* text=auto eol=lf`; eseguibili pubblicati come GitHub Release, non committati; vecchia app Python in `legacy/` o rimossa.
+- [x] CI su GitHub Actions (`windows-latest`): `cargo clippy -- -D warnings`, `cargo test`, `npm test` in `tests/ui`.
 
 ### Fase 3 — Interfaccia (3-5 giorni)
 

@@ -1,5 +1,5 @@
 //! T3 — Concorrenza e gestione dei processi.
-//! run_task() dipende da Tauri e non si puo' estrarre: questi test
+//! run_task() dipende da Tauri e non si puo' istanziare nei test: questi test
 //! riproducono FEDELMENTE la stessa logica (stesso ordine di operazioni,
 //! stesse primitive) e la mettono sotto stress con processi veri.
 use std::collections::{HashMap, VecDeque};
@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
-use vd_engine_tests::*;
+use videodownloader_lib::images::zip_files;
 
 /// T3.01 [ALTO] Limite "Download simultanei" superato.
 /// Il vecchio codice controlla `active < max` in 20 thread lanciati insieme
@@ -98,12 +98,23 @@ fn t3_02_coda_fifo() {
     assert_eq!(got, (0..8).collect::<Vec<_>>(), "ordine di partenza: {got:?}");
 }
 
-fn spawn_sleep(secs: &str) -> Child {
-    Command::new("sleep")
-        .arg(secs)
+// processo che resta vivo per un po': ping con timeout, esiste sia su
+// Windows sia nei runner CI (il "sleep" di Git Bash non e' nel PATH di tutti)
+fn spawn_sleep(ms: u32) -> Child {
+    #[cfg(windows)]
+    return Command::new("ping")
+        .args(["-n", "1", "-w", &ms.to_string(), "192.0.2.1"])
         .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .spawn()
-        .unwrap()
+        .unwrap();
+    #[cfg(not(windows))]
+    return Command::new("sleep")
+        .arg(format!("0.{}", ms))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
 }
 
 /// T3.03 [CRITICO] Pausa -> Riprendi rapido: nel vecchio codice il thread
@@ -130,7 +141,7 @@ fn t3_03_pausa_riprendi_non_ruba_il_processo() {
         id,
         Run {
             gen: 0,
-            child: spawn_sleep("0.2"),
+            child: spawn_sleep(200),
         },
     );
     let pid_b;
@@ -147,7 +158,7 @@ fn t3_03_pausa_riprendi_non_ruba_il_processo() {
     // utente: subito riprendi (run B parte con la generazione corrente)
     let gen_b = *gens.lock().unwrap().get(&id).unwrap();
     {
-        let b = spawn_sleep("3");
+        let b = spawn_sleep(3000);
         pid_b = b.id();
         children.lock().unwrap().insert(
             id,
@@ -197,13 +208,12 @@ fn t3_03_pausa_riprendi_non_ruba_il_processo() {
 }
 
 /// T3.04 [CRITICO] Il thread che legge stderr si FERMA al primo "ERROR" o
-/// "[error]" (engine.rs:593-604, `break`) e, uscendo, CHIUDE la pipe.
-/// Alla scrittura successiva su stderr il motore riceve "broken pipe" e
-/// muore. gallery-dl registra un "[error]" per ogni immagine mancante e
-/// continuerebbe: invece un solo elemento non disponibile interrompe
-/// l'intero carosello/playlist. (Se il lettore restasse vivo senza leggere,
-/// il processo si congelerebbe a pipe piena: in entrambi i casi il lavoro
-/// non arriva in fondo.)
+/// "[error]" e, uscendo, CHIUDE la pipe. Alla scrittura successiva su stderr
+/// il motore riceve "broken pipe" e muore. gallery-dl registra un "[error]"
+/// per ogni immagine mancante e continuerebbe: invece un solo elemento non
+/// disponibile interrompe l'intero carosello/playlist. (Se il lettore restasse
+/// vivo senza leggere, il processo si congelerebbe a pipe piena: in entrambi
+/// i casi il lavoro non arriva in fondo.)
 #[test]
 fn t3_04_stderr_svuotato_dopo_un_errore() {
     let script = r#"
@@ -214,12 +224,26 @@ for i in range(20000):
 sys.stderr.flush()
 print("finito", flush=True)
 "#;
-    let mut ch = Command::new("python3")
+    // python3 e' lo stub rotto dello Store su alcune macchine Windows: si
+    // prova prima "python", che e' quello che il motore usa davvero
+    let spawned = Command::new("python")
         .args(["-c", script])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .unwrap();
+        .or_else(|_| {
+            Command::new("python3")
+                .args(["-c", script])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+        });
+    let mut ch = match spawned {
+        Ok(c) => c,
+        // niente interprete disponibile nell'ambiente: il test non e' eseguibile
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+        Err(e) => panic!("{e}"),
+    };
     let stderr = ch.stderr.take().map(BufReader::new);
     let stdout = ch.stdout.take().map(BufReader::new).unwrap();
     // --- stessa logica del thread stderr di run_task (dopo la riparazione:
@@ -260,9 +284,9 @@ print("finito", flush=True)
 /// venivano passati su riga di comando, uniti da "|". CreateProcess su
 /// Windows accetta max 32 767 caratteri: un carosello grande in una cartella
 /// con nome lungo faceva fallire lo zip ("Creazione dello zip non riuscita")
-/// senza spiegazione. Il mirror replica la riparazione (zip in Rust con il
-/// crate `zip`, nessun percorso passa dalla riga di comando) e verifica che
-/// un carosello da 300 immagini con nomi lunghi produca uno zip completo.
+/// senza spiegazione. Questo test usa la funzione REALE zip_files (crate zip,
+/// nessun percorso passa dalla riga di comando) e verifica che un carosello
+/// da 300 immagini con nomi lunghi produca uno zip completo.
 #[test]
 fn t3_05_zip_carosello_grande_entro_limite_riga_comando() {
     // carosello realistico: nomi file e cartella lunghi come quelli
@@ -273,12 +297,14 @@ fn t3_05_zip_carosello_grande_entro_limite_riga_comando() {
     std::fs::create_dir_all(&dir).unwrap();
     let mut files = Vec::new();
     for i in 0..300u64 {
-        let p = dir.join(format!("{:019}_{:02}_immagine-di-riferimento.jpg", 1_000_000_000_000 + i, i % 40));
+        let p = dir.join(format!(
+            "{:019}_{:02}_immagine-di-riferimento.jpg",
+            1_000_000_000_000 + i,
+            i % 40
+        ));
         std::fs::write(&p, vec![0u8; 64]).unwrap();
         files.push(p);
     }
-    // --- stessa logica di postprocess_images: zip_files sui file reali,
-    // nessun percorso passa dalla riga di comando ---
     let zip_path = dir.join("carosello.zip");
     let ok = zip_files(&files, &zip_path);
     assert!(
@@ -286,7 +312,7 @@ fn t3_05_zip_carosello_grande_entro_limite_riga_comando() {
         "zip del carosello da 300 immagini non riuscito"
     );
     let f = std::fs::File::open(&zip_path).unwrap();
-    let mut z = zip::ZipArchive::new(f).unwrap();
+    let z = zip::ZipArchive::new(f).unwrap();
     assert_eq!(z.len(), 300, "zip incompleto: {} voci", z.len());
     let _ = std::fs::remove_dir_all(&tmp);
 }

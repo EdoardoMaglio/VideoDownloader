@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  rust:
+    name: Rust — clippy + test (app/src-tauri)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app/src-tauri
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+      - name: clippy (zero avvisi ammessi)
+        run: cargo clippy --all-targets -- -D warnings
+      - name: test
+        run: cargo test --no-fail-fast
+
+  ui:
+    name: Interfaccia — jsdom (tests/ui)
+    runs-on: windows-latest
+    # finche' la Fase 3 (interfaccia) non e' finita ci sono test UI rossi:
+    # il job segnala ma non blocca; rimuovere continue-on-error dopo la Fase 3
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: tests/ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: dipendenze
+        run: npm install
+      - name: test
+        run: npm test

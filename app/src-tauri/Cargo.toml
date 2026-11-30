@@ -28,3 +28,6 @@ zip = { version = "4", default-features = false, features = ["deflate"] }
 [profile.release]
 strip = true
 lto = true
+
+[dev-dependencies]
+zip = { version = "4", default-features = false, features = ["deflate"] }

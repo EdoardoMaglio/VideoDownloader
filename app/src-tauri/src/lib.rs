@@ -1,8 +1,16 @@
 // Colleghamento di tutto: finestra, comandi, motore, browser, impostazioni.
+// I moduli args / images / media / model / progress sono il nucleo puro
+// (nessuna dipendenza da Tauri): engine, browser, mail, settings sono il
+// guscio con Tauri. Pubblici per i test di integrazione in tests/.
+pub mod args;
 mod browser;
 mod engine;
-mod mail;
-mod settings;
+pub mod images;
+pub mod mail;
+pub mod media;
+pub mod model;
+pub mod progress;
+pub mod settings;
 
 use engine::{EngineState, MutexLockExt};
 use settings::{Settings, SettingsHolder};
@@ -206,7 +214,7 @@ fn import_links(app: tauri::AppHandle) -> Option<Vec<String>> {
     let text = std::fs::read_to_string(path).ok()?;
     Some(
         text.lines()
-            .filter_map(|l| engine::validate_url(l.trim()))
+            .filter_map(|l| args::validate_url(l.trim()))
             .collect(),
     )
 }
@@ -381,7 +389,7 @@ pub fn run() {
                 browser::toggle(app, false);
                 return okresp("<!doctype html><html><body>chiuso</body></html>".into());
             }
-            let url = engine::validate_url(&got_url);
+            let url = args::validate_url(&got_url);
             if let Some(url) = url {
                 engine::enqueue(app, vec![url], false);
             }
@@ -466,16 +474,12 @@ pub fn run() {
                 });
             }
 
-            // rinfresco periodico del layout del browser: massimizzo/schermo
-            // intero a volte non generano (o li perdiamo) eventi affidabili,
-            // cosi' la webview resta alla dimensione vecchia; qui la
-            // ritarghiamo comunque entro un secondo
+            // relayout del browser (M06/M07): un solo thread dedicato con
+            // debounce, svegliato dagli eventi resize/scale; niente piu' un
+            // thread ogni 800 ms per sempre e niente 3 thread per ogni resize
             {
                 let h = handle.clone();
-                std::thread::spawn(move || loop {
-                    std::thread::sleep(Duration::from_millis(800));
-                    browser::layout(&h);
-                });
+                browser::start_layout_loop(h);
             }
 
             // === icona nel vassoio di sistema ===
@@ -525,21 +529,10 @@ pub fn run() {
             let win = handle.get_webview_window("main").unwrap();
             win.on_window_event(move |e| match e {
                 tauri::WindowEvent::Resized(_) => {
-                    browser::layout(&handle);
-                    // massimizza/ripristino/schermo intero: a volte aliqua il
-                    // layout arriva prima che le dimensioni siano definitive;
-                    // ripetuto il posizionamento con ritardo
-                    for ms in [120u64, 400u64, 1000u64] {
-                        let h2 = handle.clone();
-                        std::thread::spawn(move || {
-                            std::thread::sleep(Duration::from_millis(ms));
-                            let h3 = h2.clone();
-                            let _ = h2.run_on_main_thread(move || browser::layout(&h3));
-                        });
-                    }
+                    browser::request_layout(&handle);
                 }
                 tauri::WindowEvent::ScaleFactorChanged { .. } => {
-                    browser::layout(&handle);
+                    browser::request_layout(&handle);
                 }
                 tauri::WindowEvent::CloseRequested { api, .. } => {
                     // chiudi-nel-vassoio: nascondi la finestra invece di uscire

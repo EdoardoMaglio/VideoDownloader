@@ -4,7 +4,7 @@ mod engine;
 mod mail;
 mod settings;
 
-use engine::EngineState;
+use engine::{EngineState, MutexLockExt};
 use settings::{Settings, SettingsHolder};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -12,7 +12,7 @@ use tauri::{Emitter, Manager};
 
 #[tauri::command]
 fn get_settings(state: tauri::State<SettingsHolder>) -> Settings {
-    state.0.lock().unwrap().clone()
+    state.0.lockp().clone()
 }
 
 // Aggiorna SOLO i campi presenti nella patch: il frontend non rimanda piu'
@@ -25,7 +25,7 @@ fn update_settings(
     patch: serde_json::Value,
 ) -> Result<Settings, String> {
     let applied = {
-        let mut s = state.0.lock().unwrap();
+        let mut s = state.0.lockp();
         let mut cur = serde_json::to_value(&*s).map_err(|e| e.to_string())?;
         if let (Some(obj), Some(p)) = (cur.as_object_mut(), patch.as_object()) {
             for (k, v) in p {
@@ -102,7 +102,7 @@ async fn export_browser_cookies_current(app: tauri::AppHandle) -> Result<String,
     if u.scheme() != "https" && u.scheme() != "http" {
         return Err("Naviga prima su un sito (es. instagram.com) nel browser integrato, poi riprova.".into());
     }
-    export_cookies_for(&app, &u.to_string(), &host).await
+    export_cookies_for(&app, u.as_ref(), &host).await
 }
 
 async fn export_cookies_for(
@@ -164,9 +164,9 @@ async fn export_cookies_for(
     std::fs::write(&path, &out).map_err(|e| format!("scrittura fallita: {e}"))?;
     {
         let st = app.state::<SettingsHolder>();
-        let mut s = st.0.lock().unwrap();
+        let mut s = st.0.lockp();
         s.cookies_file = path.to_string_lossy().to_string();
-        settings::store_settings(&app, &s);
+        settings::store_settings(app, &s);
     }
     Ok(path.to_string_lossy().to_string())
 }
@@ -386,9 +386,7 @@ pub fn run() {
                 engine::enqueue(app, vec![url], false);
             }
             let _ = got_title;
-            let body = format!(
-                "<!doctype html><html><head><meta charset='utf-8'><style>body{{background:#171717;color:#eee;font:14px system-ui;display:flex;align-items:center;justify-content:center;height:100vh}}</style></head><body><button onclick='window.history.back()'>Aggiunto alla coda. Torna indietro</button><script>setTimeout(function(){{ window.history.back(); }}, 900);</script></body></html>"
-            );
+            let body = "<!doctype html><html><head><meta charset='utf-8'><style>body{background:#171717;color:#eee;font:14px system-ui;display:flex;align-items:center;justify-content:center;height:100vh}</style></head><body><button onclick='window.history.back()'>Aggiunto alla coda. Torna indietro</button><script>setTimeout(function(){ window.history.back(); }, 900);</script></body></html>".to_string();
             okresp(body)
         })
         .setup(|app| {
@@ -407,7 +405,10 @@ pub fn run() {
                 let _ = std::fs::create_dir_all(&logs);
                 browser::set_log_dir(logs);
             }
-            *handle.state::<SettingsHolder>().0.lock().unwrap() = s.clone();
+            *handle.state::<SettingsHolder>().0.lockp() = s.clone();
+            engine::start_dispatcher(handle.clone());
+            engine::start_emitter(handle.clone());
+            engine::start_awake_keeper();
             engine::start_poller(handle.clone());
 
             // self-test del browser: solo con VDL_BROWSER_SELFTEST=1,

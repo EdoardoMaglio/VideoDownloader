@@ -5,6 +5,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::Manager;
 
+use crate::engine::MutexLockExt;
 use crate::settings::{store_settings, SettingsHolder, TempAccount};
 
 const BASE: &str = "https://api.mail.tm";
@@ -69,7 +70,7 @@ pub struct TempBody {
 
 fn find_account(app: &tauri::AppHandle, address: &str) -> Result<TempAccount, String> {
     let st = app.state::<SettingsHolder>();
-    let s = st.0.lock().unwrap();
+    let s = st.0.lockp();
     s.temp_accounts
         .iter()
         .find(|a| a.address == address)
@@ -106,7 +107,7 @@ pub async fn temp_create(app: tauri::AppHandle, label: String) -> Result<String,
     login(&address, &password).await?;
     let st = app.state::<SettingsHolder>();
     {
-        let mut s = st.0.lock().unwrap();
+        let mut s = st.0.lockp();
         s.temp_accounts.push(TempAccount {
             label,
             address: address.clone(),
@@ -121,7 +122,7 @@ pub async fn temp_create(app: tauri::AppHandle, label: String) -> Result<String,
 pub async fn temp_remove(app: tauri::AppHandle, address: String) -> Result<(), String> {
     let st = app.state::<SettingsHolder>();
     {
-        let mut s = st.0.lock().unwrap();
+        let mut s = st.0.lockp();
         s.temp_accounts.retain(|a| a.address != address);
         store_settings(&app, &s);
     }

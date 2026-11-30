@@ -3,6 +3,8 @@
 // La pagina remota manda l'url all'app con lo schema personalizzato vdl://.
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl};
 
+use crate::engine::MutexLockExt;
+
 pub const BROWSER_LABEL: &str = "browser";
 pub const DEFAULT_HEIGHT: f64 = 420.0;
 // altezza della barra del browser (parte della UI principale, sempre sopra)
@@ -113,7 +115,7 @@ fn layout_on_main(app: &AppHandle) {
     let logical = physical.to_logical(scale);
 
     let st = app.state::<BrowserState>();
-    let bl = st.0.lock().unwrap().clone();
+    let bl = st.0.lockp().clone();
     let bopen = bl.open;
     let h = if bopen { bl.height } else { 0.0 };
 
@@ -154,7 +156,7 @@ fn layout_on_main(app: &AppHandle) {
                     .unwrap_or(true);
                 if late {
                     dlog("layout_on_main: RECREATE (size wrong)");
-                    st.0.lock().unwrap().last_recreate = Some(now);
+                    st.0.lockp().last_recreate = Some(now);
                     let url = wv
                         .url()
                         .map(|u| u.to_string())
@@ -206,7 +208,7 @@ pub fn ensure_webview(app: &AppHandle, start_url: &str) -> Result<(), String> {
     if app.get_webview(BROWSER_LABEL).is_some() {
         {
             let st = app.state::<BrowserState>();
-            let mut o = st.0.lock().unwrap();
+            let mut o = st.0.lockp();
             o.open = true;
             o.last_url = start_url.to_string();
         }
@@ -215,7 +217,7 @@ pub fn ensure_webview(app: &AppHandle, start_url: &str) -> Result<(), String> {
     }
     {
         let st = app.state::<BrowserState>();
-        let mut o = st.0.lock().unwrap();
+        let mut o = st.0.lockp();
         o.open = true;
         o.height = DEFAULT_HEIGHT;
         o.last_url = start_url.to_string();
@@ -263,7 +265,7 @@ pub fn ensure_webview(app: &AppHandle, start_url: &str) -> Result<(), String> {
 pub fn toggle(app: &AppHandle, open: bool) {
     {
         let st = app.state::<BrowserState>();
-        let mut o = st.0.lock().unwrap();
+        let mut o = st.0.lockp();
         o.open = open;
     }
     layout(app);
@@ -272,7 +274,7 @@ pub fn toggle(app: &AppHandle, open: bool) {
 pub fn navigate(app: &AppHandle, url: &str) -> Result<(), String> {
     ensure_webview(app, url)?;
     let wv = app.get_webview(BROWSER_LABEL).ok_or("webview assente")?;
-    wv.eval(&format!("window.location.href = {}", json_str(url)))
+    wv.eval(format!("window.location.href = {}", json_str(url)))
         .map_err(|e| e.to_string())
 }
 
@@ -407,7 +409,7 @@ pub const ADBLOCK_YT: &str = include_str!("./adblock/youtube.js");
 
 pub fn init_script_for(app: &AppHandle) -> String {
     let st = app.state::<crate::settings::SettingsHolder>();
-    let adblock = st.0.lock().unwrap().adblock;
+    let adblock = st.0.lockp().adblock;
     // il token va nel luogo del segnaposto, non in un formato! (gli script
     // sono pieni di graffe)
     let mut s = VDL_SCRIPT.replace("__VDL_TOKEN__", &session_token());

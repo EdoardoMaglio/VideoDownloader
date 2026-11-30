@@ -109,14 +109,14 @@ Quattro fasi in quest'ordine: prima ciò che è pericoloso o fa perdere dati, po
 
 ### Fase 1 — Motore stabile (2-4 giorni)
 
-- [ ] **Un solo dispatcher della coda**: `VecDeque` di id in attesa + `Condvar`; un thread prende il prossimo solo se `attivi < max`, sotto lo stesso lock. Niente più un thread in polling per ogni link. Chiude T3.01, T3.02.
-- [ ] **Ogni esecuzione ha un numero di generazione**: `children` diventa `HashMap<u64, (gen, Child)>` e la pulizia rimuove solo se la generazione coincide. Mai `wait()` con il lock preso. Chiude T3.03.
-- [ ] **Job Object di Windows** con `KILL_ON_JOB_CLOSE` per ogni download: Pausa e Annulla chiudono anche ffmpeg. Il crate `windows` è già tra le dipendenze. Chiude M04.
-- [ ] **Anti-sospensione su un thread dedicato** (o `PowerCreateRequest`) acceso dal dispatcher finché c'è almeno un download. Chiude M05.
-- [ ] **Una cartella temporanea per download immagini**, poi spostamento nella destinazione. Conversione e zip in Rust (crate `image` e `zip`) al posto di Python. Chiude T3.05 e la contaminazione tra download.
-- [ ] **Parser di progresso stretto**: applicare percentuale, velocità ed ETA solo a righe che iniziano con `[download]` seguito da un numero e `%`; meglio ancora usare `--progress-template` di yt-dlp con un formato JSON. Chiude T2.02, T2.03, T2.04.
-- [ ] **Eventi limitati a 4 al secondo** per tutta la coda, con solo i task cambiati. Log in un writer bufferizzato con rotazione a 1 MB.
-- [ ] `lock()` tollerante al poison (`unwrap_or_else(|e| e.into_inner())`) o `parking_lot::Mutex`.
+- [x] **Un solo dispatcher della coda**: `VecDeque` di id in attesa + `Condvar`; un thread prende il prossimo solo se `attivi < max`, sotto lo stesso lock. Niente più un thread in polling per ogni link. Chiude T3.01, T3.02.
+- [x] **Ogni esecuzione ha un numero di generazione**: `children` diventa `HashMap<u64, (gen, Child)>` e la pulizia rimuove solo se la generazione coincide. Mai `wait()` con il lock preso. Chiude T3.03.
+- [x] **Job Object di Windows** con `KILL_ON_JOB_CLOSE` per ogni download: Pausa e Annulla chiudono anche ffmpeg. Il crate `windows` è già tra le dipendenze. Chiude M04.
+- [x] **Anti-sospensione su un thread dedicato** (o `PowerCreateRequest`) acceso dal dispatcher finché c'è almeno un download. Chiude M05.
+- [x] **Una cartella temporanea per download immagini**, poi spostamento nella destinazione. Conversione e zip in Rust (crate `image` e `zip`) al posto di Python. Chiude T3.05 e la contaminazione tra download.
+- [x] **Parser di progresso stretto**: applicare percentuale, velocità ed ETA solo a righe che iniziano con `[download]` seguito da un numero e `%`; meglio ancora usare `--progress-template` di yt-dlp con un formato JSON. Chiude T2.02, T2.03, T2.04.
+- [x] **Eventi limitati a 4 al secondo** per tutta la coda, con solo i task cambiati. Log in un writer bufferizzato con rotazione a 1 MB.
+- [x] `lock()` tollerante al poison (`unwrap_or_else(|e| e.into_inner())`) o `parking_lot::Mutex`.
 
 ### Fase 2 — Codice pulito e coerente (2-3 giorni)
 

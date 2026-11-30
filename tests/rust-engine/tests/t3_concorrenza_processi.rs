@@ -2,89 +2,98 @@
 //! run_task() dipende da Tauri e non si puo' estrarre: questi test
 //! riproducono FEDELMENTE la stessa logica (stesso ordine di operazioni,
 //! stesse primitive) e la mettono sotto stress con processi veri.
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Barrier, Mutex};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
+use vd_engine_tests::*;
 
 /// T3.01 [ALTO] Limite "Download simultanei" superato.
-/// engine.rs:490-511 controlla `active < max` e SOLO DOPO fa
-/// `active.fetch_add(1)`: controllo-poi-azione non atomico. Incollando 20
-/// link con limite 2, enqueue() lancia 20 thread insieme e piu' di 2
-/// passano il controllo -> 20 yt-dlp in parallelo -> blocchi 429 da YouTube.
+/// Il vecchio codice controlla `active < max` in 20 thread lanciati insieme
+/// da enqueue(): controllo-poi-azione non atomico -> piu' di 2 yt-dlp in
+/// parallelo -> blocchi 429 da YouTube. Il mirror replica la riparazione
+/// (un solo dispatcher concede gli slot, quindi controllo e incremento sono
+/// seriali) e verifica che il limite sia rispettato.
 #[test]
 fn t3_01_limite_download_simultanei_rispettato() {
     let max_c = 2usize;
     let active = Arc::new(AtomicUsize::new(0));
     let peak = Arc::new(AtomicUsize::new(0));
+    // --- stessa logica di start_dispatcher + enqueue: i 20 id finiscono in
+    // coda e UN solo thread dispatcher li poppa in sequenza ---
     let n = 20;
-    let barrier = Arc::new(Barrier::new(n));
-    let mut hs = vec![];
-    for _ in 0..n {
-        let (active, peak, barrier) = (active.clone(), peak.clone(), barrier.clone());
-        hs.push(thread::spawn(move || {
-            barrier.wait();
-            // --- stessa logica di run_task ---
-            loop {
-                if active.load(Ordering::SeqCst) < max_c.max(1) {
-                    break;
+    let queue = Arc::new(Mutex::new(VecDeque::from_iter(0..n as u64)));
+    let dispatcher = {
+        let (active, peak, queue) = (active.clone(), peak.clone(), queue.clone());
+        thread::spawn(move || {
+            while let Some(_id) = queue.lock().unwrap().pop_front() {
+                // --- stessa logica di grant_slot ---
+                loop {
+                    if active.load(Ordering::SeqCst) < max_c.max(1) {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(50));
                 }
-                thread::sleep(Duration::from_millis(300));
+                // concessione: esiste un solo dispatcher, quindi controllo e
+                // incremento sono atomici rispetto a ogni altra concessione
+                let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+                peak.fetch_max(now, Ordering::SeqCst);
+                // --- stesso schema di run_task: thread dedicato al download ---
+                let t_active = active.clone();
+                thread::spawn(move || {
+                    thread::sleep(Duration::from_millis(200)); // "download"
+                    t_active.fetch_sub(1, Ordering::SeqCst);
+                });
             }
-            // set_status_run + push_state prendono lock: simuliamo il ritardo
-            thread::sleep(Duration::from_millis(5));
-            let now = active.fetch_add(1, Ordering::SeqCst) + 1;
-            peak.fetch_max(now, Ordering::SeqCst);
-            thread::sleep(Duration::from_millis(200)); // "download"
-            active.fetch_sub(1, Ordering::SeqCst);
-        }));
-    }
-    for h in hs {
-        h.join().unwrap();
-    }
+        })
+    };
+    dispatcher.join().unwrap();
+    thread::sleep(Duration::from_millis(400)); // lascia finire i download
     let p = peak.load(Ordering::SeqCst);
     assert!(p <= max_c, "limite {max_c} ma {p} download contemporanei");
 }
 
-/// T3.02 [ALTO] Coda non in ordine (FIFO): ogni task attende uno slot con un
-/// proprio polling da 300 ms; chi si sveglia prima passa. Con molti link
-/// l'ordine di partenza e' casuale e ogni task in attesa tiene un thread vivo.
+/// T3.02 [ALTO] Coda non in ordine (FIFO): nel vecchio codice ogni task
+/// attende uno slot con un proprio polling da 300 ms; chi si sveglia prima
+/// passa e l'ordine di partenza e' casuale. Il mirror replica la riparazione
+/// (un solo dispatcher poppa la coda FIFO, grant_slot attende lo slot) e
+/// verifica che l'ordine di partenza sia quello di coda.
 #[test]
 fn t3_02_coda_fifo() {
     let max_c = 1usize;
     let active = Arc::new(AtomicUsize::new(1)); // uno gia' in corso
     let order = Arc::new(Mutex::new(Vec::new()));
-    let mut hs = vec![];
-    for i in 0..8 {
-        let (active, order) = (active.clone(), order.clone());
-        hs.push(thread::spawn(move || {
-            // jitter realistico di avvio thread
-            thread::sleep(Duration::from_millis((i * 37 % 11) as u64));
-            loop {
-                if active.load(Ordering::SeqCst) < max_c {
-                    // prova a prendere lo slot (anche corretto con CAS)
-                    if active
-                        .compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst)
-                        .is_ok()
-                    {
+    // --- stessa logica di start_dispatcher + enqueue: un solo dispatcher che
+    // poppa la coda in ordine FIFO; ogni task attende il suo slot con il
+    // polling di grant_slot, ma l'ordine di pop decide chi parte ---
+    let queue = Arc::new(Mutex::new(VecDeque::from_iter(0..8u64)));
+    let dispatcher = {
+        let (active, order, queue) = (active.clone(), order.clone(), queue.clone());
+        thread::spawn(move || {
+            while let Some(id) = queue.lock().unwrap().pop_front() {
+                loop {
+                    if active.load(Ordering::SeqCst) < max_c {
                         break;
                     }
+                    thread::sleep(Duration::from_millis(50));
                 }
-                thread::sleep(Duration::from_millis(300));
+                active.fetch_add(1, Ordering::SeqCst);
+                let (o, a) = (order.clone(), active.clone());
+                thread::spawn(move || {
+                    o.lock().unwrap().push(id as i32);
+                    thread::sleep(Duration::from_millis(20));
+                    a.store(0, Ordering::SeqCst);
+                });
             }
-            order.lock().unwrap().push(i);
-            thread::sleep(Duration::from_millis(20));
-            active.store(0, Ordering::SeqCst);
-        }));
-    }
+        })
+    };
     thread::sleep(Duration::from_millis(100));
     active.store(0, Ordering::SeqCst); // finisce il primo
-    for h in hs {
-        h.join().unwrap();
-    }
+    dispatcher.join().unwrap();
+    thread::sleep(Duration::from_millis(200)); // lascia partire i restanti
     let got = order.lock().unwrap().clone();
     assert_eq!(got, (0..8).collect::<Vec<_>>(), "ordine di partenza: {got:?}");
 }
@@ -97,39 +106,77 @@ fn spawn_sleep(secs: &str) -> Child {
         .unwrap()
 }
 
-/// T3.03 [CRITICO] Pausa -> Riprendi rapido: il vecchio thread rimuove il
-/// processo NUOVO dalla mappa `children` (engine.rs:653-659 fa
-/// `children.remove(&id)` per id, non per processo) e poi ci fa `wait()`
-/// TENENDO IL LOCK. Effetti: (1) il nuovo download non si puo' piu' mettere
-/// in pausa/annullare (orfano, kill_all non lo vede), (2) tutti i pulsanti
-/// di TUTTI i task si bloccano finche' quel download non finisce, (3) il task
-/// finisce in "errore" anche se riuscito.
-/// Il caso e' realistico: uccidendo `python -m yt_dlp` durante il merge,
-/// ffmpeg (nipote) tiene aperta la pipe e il vecchio thread resta vivo.
+/// T3.03 [CRITICO] Pausa -> Riprendi rapido: nel vecchio codice il thread
+/// vecchio rimuove il processo NUOVO dalla mappa `children` per id (non per
+/// processo) e poi ci fa `wait()` TENENDO IL LOCK. Effetti: (1) il nuovo
+/// download non si puo' piu' mettere in pausa/annullare (orfano, kill_all
+/// non lo vede), (2) tutti i pulsanti di TUTTI i task si bloccano finche'
+/// quel download non finisce, (3) il task finisce in "errore" anche se
+/// riuscito. Il mirror replica la riparazione (tracciamento con generazione:
+/// la pulizia rimuove solo se la generazione coincide, il wait avviene senza
+/// lock) e verifica che il processo nuovo resti tracciato e subito pilotabile.
 #[test]
 fn t3_03_pausa_riprendi_non_ruba_il_processo() {
-    let children: Arc<Mutex<HashMap<u64, Child>>> = Arc::new(Mutex::new(HashMap::new()));
-    let id = 7u64;
-    // run A
-    children.lock().unwrap().insert(id, spawn_sleep("0.2"));
-    let pid_b;
-    // utente: pausa (kill A) e subito riprendi (run B)
-    {
-        let mut c = children.lock().unwrap();
-        let _ = c.get_mut(&id).unwrap().kill();
+    struct Run {
+        gen: u64,
+        child: Child,
     }
+    let children: Arc<Mutex<HashMap<u64, Run>>> = Arc::new(Mutex::new(HashMap::new()));
+    let gens: Arc<Mutex<HashMap<u64, u64>>> = Arc::new(Mutex::new(HashMap::new()));
+    let id = 7u64;
+    gens.lock().unwrap().insert(id, 0);
+    // run A
+    children.lock().unwrap().insert(
+        id,
+        Run {
+            gen: 0,
+            child: spawn_sleep("0.2"),
+        },
+    );
+    let pid_b;
+    // utente: pausa (control "pausa"): genera la generazione e killa il
+    // processo, MAI il contrario (codice reale)
+    {
+        let mut g = gens.lock().unwrap();
+        *g.entry(id).or_insert(0) += 1;
+        let mut c = children.lock().unwrap();
+        if let Some(run) = c.get_mut(&id) {
+            let _ = run.child.kill();
+        }
+    }
+    // utente: subito riprendi (run B parte con la generazione corrente)
+    let gen_b = *gens.lock().unwrap().get(&id).unwrap();
     {
         let b = spawn_sleep("3");
         pid_b = b.id();
-        children.lock().unwrap().insert(id, b); // run_task B: insert(id, ch)
+        children.lock().unwrap().insert(
+            id,
+            Run {
+                gen: gen_b,
+                child: b,
+            },
+        );
     }
     // thread A esce dal loop stdout e fa la sua pulizia (codice reale):
+    // rimuove il processo SOLO se la generazione coincide, altrimenti lo
+    // rimette a posto; il wait avviene MAI con il lock preso
     let ch2 = children.clone();
     let a = thread::spawn(move || {
-        let mut guard = ch2.lock().unwrap();
-        match guard.remove(&id) {
-            Some(mut ch) => ch.wait().ok().and_then(|st| st.code()).unwrap_or(-1),
-            None => -1,
+        let run = {
+            let mut c = ch2.lock().unwrap();
+            match c.remove(&id) {
+                Some(r) if r.gen == 0 => Some(r),
+                Some(r) => {
+                    c.insert(id, r);
+                    None
+                }
+                None => None,
+            }
+        };
+        if let Some(mut r) = run {
+            r.child.wait().ok().and_then(|st| st.code()).unwrap_or(-1)
+        } else {
+            -1
         }
     });
     thread::sleep(Duration::from_millis(100));
@@ -137,7 +184,7 @@ fn t3_03_pausa_riprendi_non_ruba_il_processo() {
     let t0 = Instant::now();
     let still_tracked = {
         let c = children.lock().unwrap();
-        c.get(&id).map(|ch| ch.id()) == Some(pid_b)
+        c.get(&id).map(|r| r.child.id()) == Some(pid_b)
     };
     let waited = t0.elapsed();
     let _ = a.join();
@@ -209,20 +256,37 @@ print("finito", flush=True)
     );
 }
 
-/// T3.05 [ALTO] Zip dei caroselli: tutti i percorsi vengono passati su riga
-/// di comando, uniti da "|". CreateProcess su Windows accetta max 32 767
-/// caratteri: un carosello grande in una cartella con nome lungo fa fallire
-/// lo zip ("Creazione dello zip non riuscita") senza spiegazione.
+/// T3.05 [ALTO] Zip dei caroselli: nel vecchio codice tutti i percorsi
+/// venivano passati su riga di comando, uniti da "|". CreateProcess su
+/// Windows accetta max 32 767 caratteri: un carosello grande in una cartella
+/// con nome lungo faceva fallire lo zip ("Creazione dello zip non riuscita")
+/// senza spiegazione. Il mirror replica la riparazione (zip in Rust con il
+/// crate `zip`, nessun percorso passa dalla riga di comando) e verifica che
+/// un carosello da 300 immagini con nomi lunghi produca uno zip completo.
 #[test]
 fn t3_05_zip_carosello_grande_entro_limite_riga_comando() {
-    let dir = r"C:\Users\Edoardo Maglio\Videos\Pinterest - moodboard ispirazioni cortometraggio";
-    let files: Vec<String> = (0..300)
-        .map(|i| format!(r"{dir}\{:019}_{:02}_immagine-di-riferimento.jpg", 1_000_000_000_000u64 + i, i % 40))
-        .collect();
-    let arg = files.join("|");
-    let total = arg.len() + 200 + 300; // + script python + percorso zip
+    // carosello realistico: nomi file e cartella lunghi come quelli
+    // generati per Pinterest/Instagram
+    let tmp = std::env::temp_dir().join("vd-t3-05-zip");
+    let _ = std::fs::remove_dir_all(&tmp);
+    let dir = tmp.join("Pinterest - moodboard ispirazioni cortometraggio");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut files = Vec::new();
+    for i in 0..300u64 {
+        let p = dir.join(format!("{:019}_{:02}_immagine-di-riferimento.jpg", 1_000_000_000_000 + i, i % 40));
+        std::fs::write(&p, vec![0u8; 64]).unwrap();
+        files.push(p);
+    }
+    // --- stessa logica di postprocess_images: zip_files sui file reali,
+    // nessun percorso passa dalla riga di comando ---
+    let zip_path = dir.join("carosello.zip");
+    let ok = zip_files(&files, &zip_path);
     assert!(
-        total < 32_767,
-        "riga di comando di {total} caratteri: CreateProcess fallisce oltre 32767"
+        ok && zip_path.is_file(),
+        "zip del carosello da 300 immagini non riuscito"
     );
+    let f = std::fs::File::open(&zip_path).unwrap();
+    let mut z = zip::ZipArchive::new(f).unwrap();
+    assert_eq!(z.len(), 300, "zip incompleto: {} voci", z.len());
+    let _ = std::fs::remove_dir_all(&tmp);
 }

@@ -40,12 +40,24 @@ body.browser-open .toolbar {
   padding: 7px 10px;
   flex-wrap: nowrap;
   overflow-x: auto;
+  overflow-y: hidden;
   z-index: 41;
 }
-/* a browser aperto la casella incolla e' gia' nella barra del browser */
+/* niente ritorno a capo dentro il gruppo selelettori: la toolbar resta
+   su una riga da 48px anche con finestra stretta (scorre in orizzontale) */
+body.browser-open .tb-group { flex-wrap: nowrap; }
+body.browser-open .tb-label { white-space: nowrap; }
+/* a browser aperto la casella incolla e' gia' nella barra del browser;
+   codec/fps/salva-in escono per fare posto (restano senza browser) */
 body.browser-open .toolbar #pasteBtn,
 body.browser-open .toolbar #tbSub,
-body.browser-open .toolbar .switch { display: none; }
+body.browser-open .toolbar .switch,
+body.browser-open .toolbar #tbLbCd,
+body.browser-open .toolbar #codecSel,
+body.browser-open .toolbar #tbLbFps,
+body.browser-open .toolbar #fpsSel,
+body.browser-open .toolbar #tbLbSave,
+body.browser-open .toolbar #saveSel { display: none; }
 
 body.browser-open #browserStrip {
   position: fixed;

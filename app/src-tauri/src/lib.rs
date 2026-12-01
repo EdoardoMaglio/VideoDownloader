@@ -288,6 +288,11 @@ async fn browser_toggle(app: tauri::AppHandle, open: bool) {
 }
 
 #[tauri::command]
+async fn browser_reopen(app: tauri::AppHandle) {
+    browser::reopen(&app);
+}
+
+#[tauri::command]
 async fn browser_home(app: tauri::AppHandle) -> Result<(), String> {
     browser::eval_js(&app, "window.location.href = 'https://www.youtube.com/'")
 }
@@ -599,6 +604,7 @@ pub fn run() {
             export_links,
             browser_open,
             browser_toggle,
+            browser_reopen,
             browser_home,
             browser_back,
             browser_forward,

@@ -732,7 +732,7 @@ document.addEventListener("keydown", function (e) {
   if (e.key !== "Escape") return;
   const modal = $("settingsModal");
   if (modal && !modal.hidden) {
-    modal.hidden = true;
+    closeSettingsModal();
     return;
   }
   const exit = $("exitModal");
@@ -901,8 +901,29 @@ $("setConc").onchange = saveAllSettings;
 $("setPoll").oninput = function () { $("pollVal").textContent = $("setPoll").value; };
 $("setPoll").onchange = saveAllSettings;
 
-$("gearBtn").onclick = function () { $("settingsModal").hidden = false; };
-$("settingsClose").onclick = function () { $("settingsModal").hidden = true; };
+// la webview del browser e' una superficie separata che copre la finestra:
+// con il browser aperto la modale delle impostazioni finirebbe sotto e non
+// sarebbe cliccabile. La chiudo temporaneamente e la riapero alla chiusura.
+let browserBeforeSettings = false;
+
+function closeSettingsModal() {
+  $("settingsModal").hidden = true;
+  if (browserBeforeSettings) {
+    browserBeforeSettings = false;
+    markBrowser(true);
+    invoke("browser_reopen");
+  }
+}
+
+$("gearBtn").onclick = function () {
+  browserBeforeSettings = document.body.classList.contains("browser-open");
+  if (browserBeforeSettings) {
+    markBrowser(false);
+    invoke("browser_toggle", { open: false });
+  }
+  $("settingsModal").hidden = false;
+};
+$("settingsClose").onclick = closeSettingsModal;
 
 Array.prototype.forEach.call(
   document.querySelectorAll(".settings-nav button"),

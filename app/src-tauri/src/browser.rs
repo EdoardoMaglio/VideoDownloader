@@ -222,7 +222,16 @@ fn layout_on_main(app: &AppHandle) {
             ));
         } else {
             // chiuso: la webview viene DISTRUTTA, cosi' non puo' restare
-            // a vista in nessun caso
+            // a vista in nessun caso. Prima della chiusura ricorda la
+            // pagina corrente: serve a browser_reopen per riaprire il
+            // browser dove era (es. dopo le Impostazioni aperte durante
+            // la navigazione).
+            if let Ok(u) = wv.url() {
+                let s = u.to_string();
+                if !s.is_empty() && !s.contains("vdl.localhost") {
+                    st.0.lockp().last_url = s;
+                }
+            }
             let r = wv.close();
             dlog(&format!(
                 "layout_on_main: CLOSE branch, close() result={r:?}"
@@ -308,6 +317,18 @@ pub fn toggle(app: &AppHandle, open: bool) {
         o.open = open;
     }
     layout(app);
+}
+
+// Riapre il browser all'ultima pagina vista. Usato dalla UI quando le
+// Impostazioni hanno temporaneamente chiuso la webview per potersi mostrare.
+pub fn reopen(app: &AppHandle) {
+    let url = app.state::<BrowserState>().0.lockp().last_url.clone();
+    let url = if url.is_empty() {
+        "https://www.youtube.com/".to_string()
+    } else {
+        url
+    };
+    let _ = ensure_webview(app, &url);
 }
 
 pub fn navigate(app: &AppHandle, url: &str) -> Result<(), String> {

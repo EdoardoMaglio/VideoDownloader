@@ -27,16 +27,29 @@ body {
   display: flex;
   flex-direction: column;
 }
-/* quando il browser e' aperto: mostra solo la barra del browser in alto
-   (la webview del browser occupa tutto il resto) */
-body.browser-open .toolbar,
+/* quando il browser e' aperto: la webview occupa tutto sotto toolbar e
+   barra del browser; la toolbar resta visibile con impostazioni e avanzamento */
 body.browser-open #linksArea,
 body.browser-open #taskList,
 body.browser-open #statusBar { display: none; }
 
-body.browser-open #browserStrip {
+body.browser-open .toolbar {
   position: fixed;
   top: 0; left: 0; right: 0;
+  height: 48px;
+  padding: 7px 10px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  z-index: 41;
+}
+/* a browser aperto la casella incolla e' gia' nella barra del browser */
+body.browser-open .toolbar #pasteBtn,
+body.browser-open .toolbar #tbSub,
+body.browser-open .toolbar .switch { display: none; }
+
+body.browser-open #browserStrip {
+  position: fixed;
+  top: 48px; left: 0; right: 0;
   height: 48px;
   flex-direction: row;
   align-items: center;
@@ -102,6 +115,33 @@ button:hover, .icon-btn:hover { background: #353535; }
 .icon-btn { border-radius: 50%; width: 34px; height: 34px; padding: 0; }
 
 .tb-sub { color: var(--dim); }
+button.tb-sub {
+  background: none;
+  border: none;
+  padding: 4px 8px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+button.tb-sub:hover { background: var(--panel2); color: var(--text); }
+
+/* chip di avanzamento download nella toolbar (visibile anche a browser aperto) */
+.dl-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--panel2);
+  color: var(--text);
+  border: 1px solid #3a3a3a;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dl-chip[hidden] { display: none; }
+.mini-bar { width: 64px; height: 6px; background: #333; border-radius: 3px; overflow: hidden; }
+.mini-bar span { display: block; height: 100%; width: 0; background: var(--green); transition: width .3s; }
 
 .tb-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tb-label { color: var(--dim); }

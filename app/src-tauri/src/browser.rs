@@ -10,8 +10,9 @@ use crate::engine::MutexLockExt;
 
 pub const BROWSER_LABEL: &str = "browser";
 pub const DEFAULT_HEIGHT: f64 = 420.0;
-// altezza della barra del browser (parte della UI principale, sempre sopra)
-pub const TOPBAR: f64 = 48.0;
+// spazio sopra la webview del browser aperto: toolbar (48, resta visibile
+// con impostazioni e avanzamento) + barra del browser (48)
+pub const TOPBAR: f64 = 96.0;
 
 #[derive(Clone)]
 pub struct BrowserLayout {
@@ -429,16 +430,6 @@ pub const VDL_SCRIPT: &str = r#"
         })
         .catch(function () { feedback('Errore di rete, riprova'); });
     }
-    // pulsante di chiusura sempre visibile (anche a tutto schermo)
-    var x = document.createElement('button');
-    x.id = 'vdl-close';
-    x.textContent = '\u2715';
-    x.title = 'Chiudi browser (ESC)';
-    x.style.cssText = 'position:fixed;top:10px;right:10px;z-index:2147483647;' +
-      'background:rgba(217,83,79,.92);color:#fff;border:none;width:36px;height:36px;' +
-      'border-radius:50%;font:700 15px system-ui;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.5);';
-    x.addEventListener('click', closeBrowser);
-    root.appendChild(x);
   }
   install();
   // l'observer puo' girare prima che documentElement esista (inizione via

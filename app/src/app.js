@@ -85,6 +85,7 @@ const I18N = {
     fwdT: "Avanti",
     closeT: "Chiudi browser",
     gearT: "Impostazioni",
+    showQueue: "Download in corso: clicca per tornare alla coda",
     statusReady: "Pronto.",
     statusActive: "Download in corso: ",
     statusActiveSuffix: " attivo/i",
@@ -215,6 +216,7 @@ const I18N = {
     fwdT: "Forward",
     closeT: "Close browser",
     gearT: "Settings",
+    showQueue: "Download in progress: click to go back to the queue",
     statusReady: "Ready.",
     statusActive: "Downloading: ",
     statusActiveSuffix: " active",
@@ -352,6 +354,7 @@ function applyI18n() {
   $("bClose").title = tr("closeT");
   $("srvSel").title = tr("srvT");
   $("gearBtn").title = tr("gearT");
+  $("dlChip").title = tr("showQueue");
   $("downloadBtn").textContent = tr("dlNow");
   $("importBtn").textContent = tr("importLinks");
   $("exportBtn").textContent = tr("exportLinks");
@@ -528,6 +531,18 @@ function renderTasks() {
   const badge = $("badge");
   badge.hidden = active === 0;
   badge.textContent = active;
+  // chip di avanzamento nella toolbar: visibile anche a browser aperto,
+  // un clic riporta alla coda chiudendo il browser
+  const chip = $("dlChip");
+  const act = tasks.filter((t) => t.status === "attivo");
+  if (chip) {
+    chip.hidden = act.length === 0;
+    if (act.length) {
+      const avg = act.reduce((s, t) => s + (Number(t.progress) || 0), 0) / act.length;
+      $("dlChipBar").style.width = avg.toFixed(1) + "%";
+      $("dlChipText").textContent = act.length + " \u00b7 " + Math.round(avg) + "%";
+    }
+  }
   // gli aggiornamenti della coda non cancellano conferme ed errori (U15):
   // il conteggio si aggiorna solo se ci sono attivi o se il messaggio
   // corrente parlava di attivi ormai finiti
@@ -636,12 +651,15 @@ async function updateSettings(patch) {
 $("downloadBtn").onclick = startFromLinks;
 $("clearBtn").onclick = function () { $("links").value = ""; };
 
+function urlsFromClipboardText(text) {
+  return text.split(/\r?\n/).map((u) => u.trim()).filter(function (u) {
+    return u && u.indexOf(".") > 0;
+  });
+}
+
 $("pasteBtn").onclick = async function () {
   try {
-    const text = await navigator.clipboard.readText();
-    const urls = text.split(/\r?\n/).map((u) => u.trim()).filter(function (u) {
-      return u && u.indexOf(".") > 0;
-    });
+    const urls = urlsFromClipboardText(await navigator.clipboard.readText());
     if (!urls.length) return;
     if (settings.autoplay) {
       await invoke("add_urls", { urls: urls });
@@ -650,6 +668,23 @@ $("pasteBtn").onclick = async function () {
       $("links").value = ($("links").value ? $("links").value.trimEnd() + "\n" : "") + urls.join("\n");
       setStatus(tr("pasteHint"));
     }
+  } catch (e) {
+    setStatus(tr("clipboardErr"));
+  }
+};
+
+// "Scarica subito": incolla dalla clipboard e avvia, indipendentemente
+// dall'interruttore autoplay; se la clipboard non contiene link usa la
+// casella dei link
+$("tbSub").onclick = async function () {
+  try {
+    let urls = urlsFromClipboardText(await navigator.clipboard.readText());
+    if (!urls.length) {
+      urls = $("links").value.split(/\r?\n/).map((u) => u.trim()).filter(Boolean);
+    }
+    if (!urls.length) return;
+    await invoke("add_urls", { urls: urls });
+    setStatus(tr("pasteAuto"));
   } catch (e) {
     setStatus(tr("clipboardErr"));
   }
@@ -734,6 +769,10 @@ $("bBack").onclick = function () { invoke("browser_back"); };
 $("bFwd").onclick = function () { invoke("browser_forward"); };
 $("bClose").onclick = closeBrowserUi;
 $("quickAdd").onclick = addQuick;
+// clic sul chip di avanzamento: se il browser e' aperto, torna alla coda
+$("dlChip").onclick = function () {
+  if (document.body.classList.contains("browser-open")) closeBrowserUi();
+};
 $("quickLinks").addEventListener("keydown", function (e) {
   if (e.key === "Enter") addQuick();
 });

@@ -28,9 +28,6 @@ jobs:
   ui:
     name: Interfaccia — jsdom (tests/ui)
     runs-on: windows-latest
-    # finche' la Fase 3 (interfaccia) non e' finita ci sono test UI rossi:
-    # il job segnala ma non blocca; rimuovere continue-on-error dopo la Fase 3
-    continue-on-error: true
     defaults:
       run:
         working-directory: tests/ui

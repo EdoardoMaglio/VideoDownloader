@@ -354,6 +354,10 @@ pub fn run() {
                 tauri::http::Response::builder()
                     .status(200)
                     .header("Content-Type", "text/html; charset=utf-8")
+                    // la pagina del browser aggiunge il contenuto con fetch
+                    // (M08): senza questo header la risposta e' opaca e il
+                    // pulsante non distingue successo da rifiuto
+                    .header("Access-Control-Allow-Origin", "*")
                     .body(body.into_bytes())
                     .unwrap_or_else(|_| http_err())
             };
@@ -392,6 +396,12 @@ pub fn run() {
             let url = args::validate_url(&got_url);
             if let Some(url) = url {
                 engine::enqueue(app, vec![url], false);
+                // toast nella finestra principale: il browser non naviga piu'
+                // verso vdl.localhost, quindi la conferma arriva via evento (M08)
+                let _ = app.emit(
+                    "ui://toast",
+                    serde_json::json!({ "key": "addedQueue" }),
+                );
             }
             let _ = got_title;
             let body = "<!doctype html><html><head><meta charset='utf-8'><style>body{background:#171717;color:#eee;font:14px system-ui;display:flex;align-items:center;justify-content:center;height:100vh}</style></head><body><button onclick='window.history.back()'>Aggiunto alla coda. Torna indietro</button><script>setTimeout(function(){ window.history.back(); }, 900);</script></body></html>".to_string();

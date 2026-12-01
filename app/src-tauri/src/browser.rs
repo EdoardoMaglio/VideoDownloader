@@ -404,11 +404,31 @@ pub const VDL_SCRIPT: &str = r#"
     var b = document.createElement('button');
     b.id = 'vdl-grab';
     b.textContent = 'Scarica questo contenuto';
+    // stessi colori e raggi dell'app (verde #2e7d32, raggio 8: M08)
     b.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:2147483647;' +
-      'background:#5cb85c;color:#fff;border:none;padding:12px 20px;border-radius:24px;' +
+      'background:#2e7d32;color:#fff;border:none;padding:12px 20px;border-radius:8px;' +
       'font:600 14px system-ui;box-shadow:0 4px 14px rgba(0,0,0,.4);cursor:pointer;';
-    b.addEventListener('click', function () { b.style.opacity = '0.5'; send(); });
+    b.addEventListener('click', function () { if (!b.disabled) send(); });
     root.appendChild(b);
+    function feedback(msg) {
+      b.textContent = msg;
+      b.disabled = true;
+      setTimeout(function () { b.textContent = 'Scarica questo contenuto'; b.disabled = false; }, 2500);
+    }
+    function send() {
+      var u = window.location.href;
+      var t = document.title || u;
+      // fetch con token di sessione: la pagina NON naviga, il video resta
+      // dov'e' e il feedback arriva sul pulsante (M08)
+      fetch('https://vdl.localhost/add?u=' + encodeURIComponent(u) +
+            '&t=' + encodeURIComponent(t) + '&k=' + encodeURIComponent(VDL_TOKEN),
+            { mode: 'cors', credentials: 'omit' })
+        .then(function (r) {
+          if (r.ok) feedback('\u2713 Aggiunto alla coda');
+          else feedback('Richiesta rifiutata');
+        })
+        .catch(function () { feedback('Errore di rete, riprova'); });
+    }
     // pulsante di chiusura sempre visibile (anche a tutto schermo)
     var x = document.createElement('button');
     x.id = 'vdl-close';
@@ -419,11 +439,6 @@ pub const VDL_SCRIPT: &str = r#"
       'border-radius:50%;font:700 15px system-ui;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.5);';
     x.addEventListener('click', closeBrowser);
     root.appendChild(x);
-  }
-  function send() {
-    var u = window.location.href;
-    var t = document.title || u;
-    window.location.href = 'https://vdl.localhost/add?u=' + encodeURIComponent(u) + '&t=' + encodeURIComponent(t) + '&k=' + encodeURIComponent(VDL_TOKEN);
   }
   install();
   // l'observer puo' girare prima che documentElement esista (inizione via

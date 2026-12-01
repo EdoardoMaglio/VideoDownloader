@@ -789,6 +789,32 @@ pub fn control(app: &AppHandle, id: u64, action: &str) -> bool {
             }
             found
         }
+        // il task in errore o annullato torna in coda: e' lo STESSO task,
+        // non una nuova registrazione (U13)
+        "riprova" => {
+            let found = {
+                let mut tasks = state.tasks.lockp();
+                match tasks
+                    .iter_mut()
+                    .find(|t| t.id == id && matches!(t.status.as_str(), "errore" | "annullato"))
+                {
+                    Some(t) => {
+                        t.status = "attesa".into();
+                        t.message.clear();
+                        t.progress = 0.0;
+                        t.speed.clear();
+                        t.eta.clear();
+                        true
+                    }
+                    None => false,
+                }
+            };
+            if found {
+                state.queue.lockp().push_back(id);
+                state.queue_cv.notify_all();
+            }
+            found
+        }
         "rimuovi" => {
             {
                 let tasks = state.tasks.lockp();

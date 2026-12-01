@@ -82,7 +82,7 @@
 
     <div class="tb-right">
       <span id="badge" class="badge" hidden>0</span>
-      <button id="gearBtn" class="icon-btn" title="Impostazioni">
+      <button id="gearBtn" class="icon-btn" title="Impostazioni" aria-label="Impostazioni">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       </button>
     </div>
@@ -105,10 +105,10 @@
   <!-- FRASCIA BROWSER -->
   <div id="browserStrip" class="browser-strip">
     <div class="brow-nav">
-      <button id="bHome" class="icon-btn" title="Home"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3l9 8h-3v9h-5v-6H11v6H6v-9H3z"/></svg></button>
-      <button id="bBack" class="icon-btn" title="Indietro"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg></button>
-      <button id="bFwd" class="icon-btn" title="Avanti"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></button>
-      <button id="bClose" class="icon-btn" title="Chiudi browser"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <button id="bHome" class="icon-btn" title="Home" aria-label="Home"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3l9 8h-3v9h-5v-6H11v6H6v-9H3z"/></svg></button>
+      <button id="bBack" class="icon-btn" title="Indietro" aria-label="Indietro"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg></button>
+      <button id="bFwd" class="icon-btn" title="Avanti" aria-label="Avanti"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></button>
+      <button id="bClose" class="icon-btn" title="Chiudi browser" aria-label="Chiudi browser"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
     <div id="quickLinksBox" class="quick-links">
       <input id="quickLinks" type="text" placeholder="Incolla qui i link (uno o piu', uno per riga) e premi Invio..." />
@@ -123,10 +123,10 @@
   </div>
 
   <!-- BARRA DI STATO -->
-  <footer id="statusBar" class="statusbar"><span id="statusText"></span></footer>
+  <footer id="statusBar" class="statusbar" aria-live="polite"><span id="statusText"></span></footer>
 
   <!-- IMPOSTAZIONI -->
-  <div id="settingsModal" class="modal" hidden>
+  <div id="settingsModal" class="modal" role="dialog" aria-modal="true" hidden>
     <div class="modal-box">
       <aside class="settings-nav">
         <button data-tab="generale" class="active">Generale</button>
@@ -153,7 +153,7 @@
           <label>Download simultanei: <b id="concVal">2</b>
             <input id="setConc" type="range" min="1" max="8" step="1" />
           </label>
-          <p class="hint">Un valore alto accelera ma puo' portare a limitazioni temporanee da parte dei servizi.</p>
+          <p class="hint" id="hintConc">Un valore alto accelera ma puo' portare a limitazioni temporanee da parte dei servizi.</p>
           <div class="row"><span>Previeni la sospensione durante i download</span><input type="checkbox" id="setPreventSleep" /></div>
           <div class="row"><span>Sottocartelle per playlist e canali</span><input type="checkbox" id="setSubdirs" /></div>
           <div class="row"><span>Numera i file nelle playlist</span><input type="checkbox" id="setNumber" /></div>
@@ -192,32 +192,32 @@
         <div id="tab-notifica" class="tab">
           <h2>Notifica</h2>
           <div class="row"><span>Mostra una notifica quando il download e' finito</span><input type="checkbox" id="setNotify" /></div>
-          <p class="hint">Le notifiche usano quelle di Windows: nessun dato lascia il PC.</p>
+          <p class="hint" id="hintNotify">Le notifiche usano quelle di Windows: nessun dato lascia il PC.</p>
           <div class="row"><span>Controlla aggiornamenti all'avvio</span><input type="checkbox" id="setCheckUpdates" /></div>
           <div class="row" style="flex-wrap:wrap">
             <button id="btnUpdate" class="small">Verifica aggiornamenti</button>
-            <p class="hint">Confronta la versione installata con le release GitHub (funziona se il repo e' pubblico).</p>
+            <p class="hint" id="hintUpd">Confronta la versione installata con le release GitHub (funziona se il repo e' pubblico).</p>
           </div>
         </div>
         <div id="tab-autorizzazione" class="tab">
           <h2>Autorizzazione</h2>
-          <p class="hint">Per i video privati o con restrinzioni di eta' importa un file cookies.txt (Netscape) esportato dal browser con un'estensione tipo "Get cookies.txt".</p>
+          <p class="hint" id="hintCookies">Per i video privati o con restrinzioni di eta' importa un file cookies.txt (Netscape) esportato dal browser con un'estensione tipo "Get cookies.txt".</p>
           <div class="row">
             <input id="setCookies" type="text" readonly placeholder="nessun file selezionato" />
             <button id="cookiesBtn">Scegli cookies.txt</button>
           </div>
           <div class="row" style="flex-wrap:wrap">
             <button id="btnCookiesExtract" class="btn-primary small">Estrai i cookie di YouTube dal browser integrato</button>
-            <p class="hint">1) apri il browser integrato (barra in alto) 2) naviga su YouTube ed esegui l'accesso 3) clicca qui: l'app crea cookies.txt e lo usa per i download con accesso richiesto.</p>
+            <p class="hint" id="hintCookiesYt">1) apri il browser integrato (barra in alto) 2) naviga su YouTube ed esegui l'accesso 3) clicca qui: l'app crea cookies.txt e lo usa per i download con accesso richiesto.</p>
           </div>
           <div class="row" style="flex-wrap:wrap">
             <button id="btnCookiesSite" class="small">Estrai i cookie del sito corrente</button>
-            <p class="hint">Per Instagram e altri siti che richiedono l'accesso: apri il sito nel browser integrato, esegui l'accesso, poi clicca qui.</p>
+            <p class="hint" id="hintCookiesSite">Per Instagram e altri siti che richiedono l'accesso: apri il sito nel browser integrato, esegui l'accesso, poi clicca qui.</p>
           </div>
         </div>
         <div id="tab-sottoscrizioni" class="tab">
           <h2>Sottoscrizioni</h2>
-          <p class="hint">Canali o playlist controllati ogni ciclo: i nuovi video vengono scaricati automaticamente (solo contenuti mai scaricati).</p>
+          <p class="hint" id="hintSubs">Canali o playlist controllati ogni ciclo: i nuovi video vengono scaricati automaticamente (solo contenuti mai scaricati).</p>
           <div class="row">
             <input id="subInput" type="text" placeholder="url di canale o playlist" />
             <button id="subAdd">Aggiungi</button>
@@ -229,7 +229,7 @@
         </div>
         <div id="tab-account" class="tab">
           <h2>Account temporanei</h2>
-          <p class="hint">Crea caselle email usa-e-getta (servizio mail.tm) da usare per registrarti nel browser integrato. Qui ricevi la posta e i link di verifica. Clicca "inbox" su un account per vederne la posta.</p>
+          <p class="hint" id="hintAcc">Crea caselle email usa-e-getta (servizio mail.tm) da usare per registrarti nel browser integrato. Qui ricevi la posta e i link di verifica. Clicca "inbox" su un account per vederne la posta.</p>
           <div class="row">
             <input id="tempLabel" type="text" placeholder="nota (es. pinterest - canale rock)" />
             <button id="tempCreate" class="btn-primary small">Crea email</button>
@@ -251,7 +251,7 @@
   </div>
 
   <!-- CONFERMA USCITA -->
-  <div id="exitModal" class="modal" hidden>
+  <div id="exitModal" class="modal" role="dialog" aria-modal="true" hidden>
     <div class="modal-box small">
       <h2 id="exitTitle">Download in corso</h2>
       <p id="exitMsg">Chiudere l'app ora interrompe i download attivi. Continuare?</p>

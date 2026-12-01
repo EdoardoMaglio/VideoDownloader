@@ -4,8 +4,8 @@
   --panel2: #2b2b2b;
   --text: #e8e8e8;
   --dim: #9a9a9a;
-  --green: #5cb85c;
-  --green-dark: #4a9d4a;
+  --green: #2e7d32;
+  --green-dark: #1b5e20;
   --red: #d9534f;
   --amber: #f0ad4e;
 }
@@ -114,6 +114,7 @@ select, input[type="text"] {
   padding: 8px 10px;
 }
 select:focus, input:focus { outline: 1px solid var(--green); }
+:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 
 .tb-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .badge {
@@ -176,7 +177,14 @@ select:focus, input:focus { outline: 1px solid var(--green); }
 .task .t-meta { display: flex; gap: 12px; color: var(--dim); font-size: 12px; margin-top: 6px; align-items: center; }
 .task .t-msg { color: var(--amber); font-size: 12px; margin-top: 4px; }
 .task .t-actions { display: flex; gap: 6px; }
-.task .t-actions button { padding: 4px 10px; font-size: 12px; border-radius: 6px; }
+.task .t-actions button { padding: 4px 10px; font-size: 12px; border-radius: 8px; }
+.task-list .empty {
+  margin: auto;
+  color: var(--dim);
+  text-align: center;
+  padding: 24px 16px;
+  font-size: 14px;
+}
 
 .chip { border-radius: 10px; padding: 2px 10px; font-size: 12px; font-weight: 600; }
 .chip.attivo { background: #2e4a2e; color: #9fd89f; }

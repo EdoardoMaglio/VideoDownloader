@@ -30,6 +30,10 @@ const I18N = {
     imgFmtT: "Formato immagini (modalita' Immagini)",
     imgContT: "Come salvare i caroselli",
     retry: "Riprova",
+    emptyQueue: "Incolla un link qui sopra o apri un sito nel browser in basso.",
+    hintCookiesYt: "1) apri il browser integrato (barra in alto) 2) naviga su YouTube ed esegui l'accesso 3) clicca qui: l'app crea cookies.txt e lo usa per i download con accesso richiesto.",
+    hintCookiesSite: "Per Instagram e altri siti che richiedono l'accesso: apri il sito nel browser integrato, esegui l'accesso, poi clicca qui.",
+    hintUpd: "Confronta la versione installata con le release GitHub (funziona se il repo e' pubblico).",
     speedRow: "Limite di velocita' dei download",
     retriesRow: "Tentativi automatici in caso di errore",
     trayRow: "Alla chiusura, resta nel vassoio di sistema",
@@ -86,9 +90,10 @@ const I18N = {
     statusActiveSuffix: " attivo/i",
     remain: "rimane ",
     pause: "Pausa",
-    cancel: "Annulla",
+    cancel: "Interrompi",
     resume: "Riprendi",
     remove: "Rimuovi",
+    addedQueue: "Aggiunto alla coda",
     openFolder: "Apri cartella",
     srvT: "Sito su cui cercare (YouTube, SoundCloud...) — poi scrivi e premi Ricerca",
     s_attivo: "attivo",
@@ -155,6 +160,10 @@ const I18N = {
     imgFmtT: "Image format (Images mode)",
     imgContT: "How to save carousels",
     retry: "Retry",
+    emptyQueue: "Paste a link above or open a site in the browser below.",
+    hintCookiesYt: "1) open the integrated browser (top bar) 2) go to YouTube and sign in 3) click here: the app creates cookies.txt and uses it for downloads that require access.",
+    hintCookiesSite: "For Instagram and other sites that require sign-in: open the site in the integrated browser, sign in, then click here.",
+    hintUpd: "Compares the installed version with the GitHub releases (works if the repo is public).",
     speedRow: "Download speed limit",
     retriesRow: "Automatic retries on error",
     trayRow: "Keep in system tray on close",
@@ -211,9 +220,10 @@ const I18N = {
     statusActiveSuffix: " active",
     remain: "left ",
     pause: "Pause",
-    cancel: "Cancel",
+    cancel: "Stop",
     resume: "Resume",
     remove: "Remove",
+    addedQueue: "Added to the queue",
     openFolder: "Open folder",
     srvT: "Site to search on (YouTube, SoundCloud...) — then type and press Search",
     s_attivo: "active",
@@ -299,13 +309,11 @@ function labelText(inputId, key, suffix) {
   }
 }
 
-function hintText(tabId, key) {
-  const tab = $("tab-" + tabId);
-  if (tab) {
-    tab.querySelectorAll(".hint").forEach(function (h) {
-      h.textContent = tr(key);
-    });
-  }
+// ogni suggerimento ha il suo id e la sua chiave: uno stesso tab puo'
+// contenere piu' .hint con testi diversi (U06)
+function setHint(id, key) {
+  const h = $(id);
+  if (h) h.textContent = tr(key);
 }
 
 function applyI18n() {
@@ -365,7 +373,7 @@ function applyI18n() {
   rowText("setAutoplay", "autoPaste");
   rowText("setConfirmExit", "confirmExitRow");
   labelText("setConc", "concurrent");
-  hintText("avanzati", "hintConc");
+  setHint("hintConc", "hintConc");
   rowText("setPreventSleep", "preventSleep");
   rowText("setSubdirs", "subdirs");
   rowText("setNumber", "numberFiles");
@@ -381,16 +389,19 @@ function applyI18n() {
   rowText("setSubLangs", "subLangsRow");
   rowText("setCheckUpdates", "updRow");
   $("btnUpdate").textContent = tr("btnUpdate");
-  hintText("account", "accHint");
+  setHint("hintAcc", "accHint");
   $("tempLabel").placeholder = tr("tempPh");
   $("tempCreate").textContent = tr("tempCreate");
   $("tempCopy").textContent = tr("tempCopy");
   $("tempRefresh").textContent = tr("tempRefresh");
-  hintText("notifica", "hintNotify");
-  hintText("autorizzazione", "hintCookies");
+  setHint("hintNotify", "hintNotify");
+  setHint("hintUpd", "hintUpd");
+  setHint("hintCookies", "hintCookies");
+  setHint("hintCookiesYt", "hintCookiesYt");
+  setHint("hintCookiesSite", "hintCookiesSite");
   $("cookiesBtn").textContent = tr("cookiesBtn");
   $("setCookies").placeholder = tr("cookiesPh");
-  hintText("sottoscrizioni", "hintSubs");
+  setHint("hintSubs", "hintSubs");
   $("subInput").placeholder = tr("subPh");
   $("subAdd").textContent = tr("subAdd");
   labelText("setPoll", "pollLabel");
@@ -430,75 +441,146 @@ function setStatus(msg) {
 }
 
 // ---------- coda ----------
+// una riga DOM per task, creata una sola volta: gli aggiornamenti toccano
+// solo il testo/la barra, i pulsanti restano gli stessi (U08)
+const taskEls = new Map();
+
+function buildTaskRow() {
+  const el = document.createElement("div");
+  el.className = "task";
+  el.innerHTML =
+    '<div class="t-head">' +
+    '<span class="chip"></span>' +
+    '<span class="t-title"></span>' +
+    '<div class="t-actions"></div></div>' +
+    '<div class="t-url"></div>' +
+    '<div class="bar"><div></div></div>' +
+    '<div class="t-meta" hidden></div>' +
+    '<div class="t-msg" hidden></div>';
+  return el;
+}
+
+function actionsFor(t) {
+  const act = [];
+  if (t.status === "attivo") {
+    act.push([tr("pause"), () => invoke("task_control", { id: t.id, action: "pausa" })]);
+    act.push([tr("cancel"), () => invoke("task_control", { id: t.id, action: "annulla" })]);
+  } else if (t.status === "pausa") {
+    act.push([tr("resume"), () => invoke("task_control", { id: t.id, action: "riprendi" })]);
+    act.push([tr("remove"), () => invoke("task_control", { id: t.id, action: "rimuovi" })]);
+  } else if (t.status === "fatto" && t.file) {
+    act.push([tr("openFolder"), () => openFolder(t.file)]);
+    act.push([tr("remove"), () => invoke("task_control", { id: t.id, action: "rimuovi" })]);
+  } else {
+    // riprova riporta in coda lo STESSO task: niente add_urls che ne
+    // creerebbe uno duplicato (U13)
+    if (t.status === "errore" || t.status === "annullato") {
+      act.push([tr("retry"), () => invoke("task_control", { id: t.id, action: "riprova" })]);
+    }
+    act.push([tr("remove"), () => invoke("task_control", { id: t.id, action: "rimuovi" })]);
+  }
+  return act;
+}
+
+function updateTaskRow(el, t) {
+  const chip = el.querySelector(".chip");
+  chip.className = "chip " + t.status;
+  chip.textContent = tr("s_" + t.status) || t.status;
+  el.querySelector(".t-title").textContent = t.title;
+  const urlEl = el.querySelector(".t-url");
+  urlEl.textContent = t.url.length > 70 ? t.url.slice(0, 70) + "..." : t.url;
+  urlEl.title = t.url;
+  const bar = el.querySelector(".bar");
+  bar.className = "bar " + (t.status === "fatto" ? "done" : t.status === "errore" ? "err" : "");
+  bar.firstElementChild.style.width = t.progress + "%";
+  const meta = [];
+  if (t.status === "attivo") {
+    if (t.speed) meta.push(t.speed);
+    if (t.eta) meta.push(tr("remain") + t.eta);
+    meta.push(Math.round(t.progress) + "%");
+  }
+  const metaEl = el.querySelector(".t-meta");
+  metaEl.hidden = meta.length === 0;
+  metaEl.textContent = meta.join(" \u00b7 ");
+  const msgEl = el.querySelector(".t-msg");
+  msgEl.hidden = !(t.status === "errore" && t.message);
+  msgEl.textContent = t.status === "errore" ? t.message || "" : "";
+  // i pulsanti si ricostruiscono solo quando cambia lo stato, non a ogni
+  // aggiornamento di progresso (U08)
+  if (el.dataset.status !== t.status) {
+    el.dataset.status = t.status;
+    const act = el.querySelector(".t-actions");
+    act.innerHTML = "";
+    for (const [label, fn] of actionsFor(t)) act.appendChild(btn(label, fn));
+  }
+}
+
+function emptyState() {
+  const d = document.createElement("div");
+  d.className = "empty";
+  d.textContent = tr("emptyQueue");
+  return d;
+}
+
 function renderTasks() {
   const list = $("taskList");
-  list.innerHTML = "";
   const active = tasks.filter((t) => t.status === "attivo").length;
   const badge = $("badge");
   badge.hidden = active === 0;
   badge.textContent = active;
-  setStatus(active
-    ? tr("statusActive") + active + tr("statusActiveSuffix")
-    : "");
+  // gli aggiornamenti della coda non cancellano conferme ed errori (U15):
+  // il conteggio si aggiorna solo se ci sono attivi o se il messaggio
+  // corrente parlava di attivi ormai finiti
+  const cur = $("statusText").textContent;
+  if (active > 0) {
+    setStatus(tr("statusActive") + active + tr("statusActiveSuffix"));
+  } else if (cur.startsWith(tr("statusActive"))) {
+    setStatus(tr("statusReady"));
+  }
 
+  const ids = new Set(tasks.map((t) => t.id));
+  for (const [id, el] of Array.from(taskEls)) {
+    if (!ids.has(id)) {
+      el.remove();
+      taskEls.delete(id);
+    }
+  }
+  if (!tasks.length) {
+    list.innerHTML = "";
+    list.appendChild(emptyState());
+    return;
+  }
   for (const t of tasks) {
-    const el = document.createElement("div");
-    el.className = "task";
-    const url = t.url.length > 70 ? t.url.slice(0, 70) + "..." : t.url;
-    const meta = [];
-    if (t.status === "attivo") {
-      if (t.speed) meta.push(t.speed);
-      if (t.eta) meta.push(tr("remain") + t.eta);
-      meta.push(Math.round(t.progress) + "%");
+    let el = taskEls.get(t.id);
+    if (!el) {
+      el = buildTaskRow();
+      taskEls.set(t.id, el);
     }
-    el.innerHTML =
-      '<div class="t-head">' +
-      '<span class="chip ' + t.status + '">' + esc(tr("s_" + t.status) || t.status) + "</span>" +
-      '<span class="t-title">' + esc(t.title) + "</span>" +
-      '<div class="t-actions"></div></div>' +
-      '<div class="t-url" title="' + esc(t.url) + '">' + esc(url) + "</div>" +
-      '<div class="bar ' + (t.status === "fatto" ? "done" : t.status === "errore" ? "err" : "") + '">' +
-      '<div style="width:' + t.progress + '%"></div></div>' +
-      (meta.length ? '<div class="t-meta">' + meta.map(esc).join(" · ") + "</div>" : "") +
-      (t.status === "errore" && t.message
-        ? '<div class="t-msg">' + esc(t.message) + "</div>"
-        : "");
-    const act = el.querySelector(".t-actions");
-    if (t.status === "attivo") {
-      act.appendChild(btn(tr("pause"), () => invoke("task_control", { id: t.id, action: "pausa" })));
-      act.appendChild(btn(tr("cancel"), () => invoke("task_control", { id: t.id, action: "annulla" })));
-    } else if (t.status === "pausa") {
-      act.appendChild(btn(tr("resume"), () => invoke("task_control", { id: t.id, action: "riprendi" })));
-      act.appendChild(btn(tr("remove"), () => invoke("task_control", { id: t.id, action: "rimuovi" })));
-    } else if (t.status === "fatto" && t.file) {
-      act.appendChild(btn(tr("openFolder"), () => openFolder(t.file)));
-      act.appendChild(btn(tr("remove"), () => invoke("task_control", { id: t.id, action: "rimuovi" })));
-    } else {
-      if (t.status === "errore" || t.status === "annullato") {
-        act.appendChild(btn(tr("retry"), () => invoke("add_urls", { urls: [t.url] })));
-      }
-      act.appendChild(btn(tr("remove"), () => invoke("task_control", { id: t.id, action: "rimuovi" })));
-    }
+    updateTaskRow(el, t);
     list.appendChild(el);
   }
 }
 
-const renderTasksSoon = debounce(renderTasks, 150);
-
-function esc(s) {
-  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]));
-}
-
-function debounce(fn, ms) {
-  let t = null;
+// throttle con scodella sempre garantita: con eventi piu' frequenti del
+// ritmo (yt-dlp --newline) l'ultimo stato viene comunque renderizzato (U07)
+function throttle(fn, ms) {
+  let last = 0;
+  let timer = null;
+  let pendingArgs = null;
   return function () {
-    const args = arguments;
-    clearTimeout(t);
-    t = setTimeout(() => fn.apply(null, args), ms);
+    pendingArgs = arguments;
+    const run = function () {
+      last = Date.now();
+      timer = null;
+      fn.apply(null, pendingArgs);
+    };
+    const remain = ms - (Date.now() - last);
+    if (remain <= 0) run();
+    else if (!timer) timer = setTimeout(run, remain);
   };
 }
+
+const renderTasksSoon = throttle(renderTasks, 150);
 
 function btn(label, fn) {
   const b = document.createElement("button");
@@ -609,9 +691,21 @@ function closeBrowserUi() {
   markBrowser(false);
   invoke("browser_toggle", { open: false });
 }
-// Esc nell'interfaccia principale: se il browser e' aperto, chiude il browser
+// Esc: chiude prima le finestre modali aperte, poi il browser se aperto
+// (prima l'Escape non chiudeva le Impostazioni: U11)
 document.addEventListener("keydown", function (e) {
-  if (e.key === "Escape" && document.body.classList.contains("browser-open")) {
+  if (e.key !== "Escape") return;
+  const modal = $("settingsModal");
+  if (modal && !modal.hidden) {
+    modal.hidden = true;
+    return;
+  }
+  const exit = $("exitModal");
+  if (exit && !exit.hidden) {
+    exit.hidden = true;
+    return;
+  }
+  if (document.body.classList.contains("browser-open")) {
     closeBrowserUi();
   }
 });
@@ -953,12 +1047,27 @@ $("tempCopy").onclick = function () {
   setStatus(tr("copied"));
 };
 
+// confronto numerico dei segmenti di versione: "v0.3.3" vs "0.3.4" non deve
+// mai produrre un falso aggiornamento disponibile (U09)
+function isNewer(latest, current) {
+  const parts = (s) =>
+    String(s).replace(/^v/, "").split(/[.\-+]/).map((n) => parseInt(n, 10) || 0);
+  const a = parts(latest);
+  const b = parts(current);
+  const len = Math.max(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    const d = (a[i] || 0) - (b[i] || 0);
+    if (d) return d > 0;
+  }
+  return false;
+}
+
 async function doUpdateCheck(manual) {
   try {
     const info = await invoke("check_updates");
     if (info && info.latest) {
-      const lat = String(info.latest).replace(/^v/, "");
-      if (lat !== info.current) {
+      if (isNewer(info.latest, info.current)) {
+        const lat = String(info.latest).replace(/^v/, "");
         setStatus(tr("updFound") + lat + " \u2014 attuale v" + info.current);
       } else if (manual) {
         setStatus(tr("updUpToDate") + info.current + ")");
@@ -990,6 +1099,14 @@ async function init() {
     }
   });
 
+  await listen("ui://toast", function (e) {
+    // messaggi dal backend (es. contenuto aggiunto dal browser: M08);
+    // key = chiave del dizionario i18n, stringa = messaggio pronto
+    const p = e.payload || {};
+    if (p.key) setStatus(tr(p.key));
+    else if (typeof e.payload === "string" && e.payload) setStatus(e.payload);
+  });
+
   await listen("ui://confirm-exit", function () {
     $("exitModal").hidden = false;
   });
@@ -1000,6 +1117,8 @@ async function init() {
   document.body.classList.add("browser-strip-visible");
 
   settings = await invoke("get_settings");
+  // la lingua serve a fillSettings/renderSubs prima di applyI18n (U10)
+  if (settings && I18N[settings.language]) LANG = settings.language;
   fillSettings(settings);
   applyI18n();
   $("modeSel").value = settings.download_mode;

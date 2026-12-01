@@ -1,5 +1,4 @@
-// Browser integrato: seconda webview agganciata alla finestra principale,
-// con script iniettato che aggiunge il pulsante "Scarica questo contenuto".
+// Browser integrato: seconda webview agganciata alla finestra principale.
 // La pagina remota manda l'url all'app con lo schema personalizzato vdl://.
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl};
 
@@ -405,7 +404,9 @@ pub fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
-// script base dell'app (pulsanti Scarica/Chiudi iniettati nelle pagine).
+// script base dell'app iniettato nelle pagine: gestisce solo la via di
+// fuga ESC (il download avviene incollando il link nella barra in alto,
+// il pulsante in pagina e' stato rimosso su richiesta utente).
 // __VDL_TOKEN__ viene sostituito con il token di sessione al momento
 // dell'iniezione: senza token il protocollo vdl rifiuta tutto.
 pub const VDL_SCRIPT: &str = r#"
@@ -420,48 +421,6 @@ pub const VDL_SCRIPT: &str = r#"
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && !document.fullscreenElement) closeBrowser();
   }, true);
-  function install() {
-    var root = document.body || document.documentElement;
-    if (!root || document.getElementById('vdl-grab')) return;
-    var b = document.createElement('button');
-    b.id = 'vdl-grab';
-    b.textContent = 'Scarica questo contenuto';
-    // stessi colori e raggi dell'app (verde #2e7d32, raggio 8: M08)
-    b.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:2147483647;' +
-      'background:#2e7d32;color:#fff;border:none;padding:12px 20px;border-radius:8px;' +
-      'font:600 14px system-ui;box-shadow:0 4px 14px rgba(0,0,0,.4);cursor:pointer;';
-    b.addEventListener('click', function () { if (!b.disabled) send(); });
-    root.appendChild(b);
-    function feedback(msg) {
-      b.textContent = msg;
-      b.disabled = true;
-      setTimeout(function () { b.textContent = 'Scarica questo contenuto'; b.disabled = false; }, 2500);
-    }
-    function send() {
-      var u = window.location.href;
-      var t = document.title || u;
-      // fetch con token di sessione: la pagina NON naviga, il video resta
-      // dov'e' e il feedback arriva sul pulsante (M08)
-      fetch('https://vdl.localhost/add?u=' + encodeURIComponent(u) +
-            '&t=' + encodeURIComponent(t) + '&k=' + encodeURIComponent(VDL_TOKEN),
-            { mode: 'cors', credentials: 'omit' })
-        .then(function (r) {
-          if (r.ok) feedback('\u2713 Aggiunto alla coda');
-          else feedback('Richiesta rifiutata');
-        })
-        .catch(function () { feedback('Errore di rete, riprova'); });
-    }
-  }
-  install();
-  // l'observer puo' girare prima che documentElement esista (inizione via
-  // eval a navigazione in corso): riprova finche' il documento non c'e'
-  function vdlObserve() {
-    try {
-      new MutationObserver(install).observe(document.documentElement, { childList: true, subtree: true });
-    } catch (e) { setTimeout(vdlObserve, 100); }
-  }
-  vdlObserve();
-  document.addEventListener('DOMContentLoaded', install);
 })();
 "#;
 
